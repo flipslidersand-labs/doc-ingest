@@ -204,7 +204,7 @@ def _sniff_html_encoding(content_type: str, body: bytes) -> str | None:
     charset=...">`` in the first bytes. An unknown charset name falls back to UTF-8.
     """
     ctype = content_type.lower()
-    if "charset=" in ctype or not ("html" in ctype):
+    if "charset=" in ctype or "html" not in ctype:
         return None
     for bom, name in _BOMS:
         if body.startswith(bom):
