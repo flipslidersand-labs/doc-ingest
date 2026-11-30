@@ -225,8 +225,11 @@ def _follow_redirects(
     headers: dict | None,
     timeout: float,
     max_redirects: int,
+    hops: list[str] | None = None,
 ) -> _T:
     """GET *url*, following redirects by hand and re-validating every hop.
+
+    When *hops* is given, each redirect target URL (unstripped) is appended to it (#424).
 
     *handle(resp, current_url)* is called with the open streaming response of the first
     non-redirect reply and its result is returned. The first *url* is not validated here.
@@ -246,6 +249,8 @@ def _follow_redirects(
                     )
                 next_url = urljoin(current, location)
                 assert_safe_url(next_url)
+                if hops is not None:
+                    hops.append(next_url)
                 current = next_url
                 continue
             return handle(resp, current)
@@ -303,6 +308,7 @@ def safe_download(
     timeout: float = 60,
     max_bytes: int | None = None,
     max_redirects: int = MAX_REDIRECTS,
+    hops: list[str] | None = None,
 ) -> int:
     """Stream *url* into *fileobj* and return the number of bytes written.
 
@@ -312,6 +318,9 @@ def safe_download(
     up front and against the decoded stream, so a missing or lying header cannot bypass it.
     Raises :class:`UnsafeURLError` for a blocked/oversized/too-redirected URL and lets
     ``httpx.HTTPStatusError`` propagate for non-2xx.
+
+    If *hops* is a list, every redirect target followed is appended to it, so a caller can tell
+    that a plain URL ended up at a signed one (#424). The return value is unchanged.
     """
     limit = get_settings().max_download_bytes if max_bytes is None else max_bytes
     assert_safe_url(url)
@@ -325,5 +334,5 @@ def safe_download(
         return written
 
     return _follow_redirects(
-        url, write, headers=headers, timeout=timeout, max_redirects=max_redirects
+        url, write, headers=headers, timeout=timeout, max_redirects=max_redirects, hops=hops
     )
