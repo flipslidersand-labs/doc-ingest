@@ -9,10 +9,13 @@ from typing import Literal
 
 from core.config import get_settings
 from core.retry import with_retry
+from core.url_guard import strip_url
 
 _log = logging.getLogger(__name__)
 
 EMBED_RETRIES = 3
+
+VECTOR_SIZE = 768  # multilingual-e5-base (core/qdrant.py のコレクション次元もこれ)
 
 # e5 は文書に "passage: "、検索クエリに "query: " を付けて学習されている。HTTP embedding-svc は
 # mode="index" / "search" でこれを付け替えてから推論する。
@@ -37,7 +40,32 @@ def _post_embed(url: str, texts: list[str], mode: Mode = "index") -> list[list[f
         timeout=cfg.embed_timeout,
     )
     resp.raise_for_status()
-    return resp.json()["vectors"]
+    return _parse_vectors(resp, url, len(texts))
+
+
+def _parse_vectors(resp, url: str, expected: int) -> list[list[float]]:
+    """200 応答の中身を検証する。違反は EmbeddingError (次の URL を試す対象、リトライはしない)。"""
+    where = strip_url(url)
+
+    def bad(why: str) -> EmbeddingError:
+        return EmbeddingError(f"embedding response from {where} is invalid: {why}")
+
+    try:
+        body = resp.json()
+    except ValueError as e:  # JSONDecodeError / UnicodeDecodeError
+        raise bad("body is not JSON") from e
+    if not isinstance(body, dict) or "vectors" not in body:
+        raise bad('no "vectors" key')
+    vectors = body["vectors"]
+    if not isinstance(vectors, list):
+        raise bad(f'"vectors" is {type(vectors).__name__}, not a list')
+    if len(vectors) != expected:
+        raise bad(f"{len(vectors)} vectors for {expected} texts")
+    for v in vectors:
+        if not isinstance(v, list) or len(v) != VECTOR_SIZE:
+            got = len(v) if isinstance(v, list) else type(v).__name__
+            raise bad(f"vector dimension {got}, expected {VECTOR_SIZE}")
+    return vectors
 
 
 def _embed_retryable(e: Exception) -> bool:
@@ -80,6 +108,9 @@ def _embed_batch(texts: list[str], mode: Mode = "index") -> list[list[float]]:
         except httpx.HTTPStatusError as e:
             if e.response.status_code == 501:
                 _log.info("embed: primary returned 501, switching to fallback")
+            last_exc = e
+        except EmbeddingError as e:  # 200 だが中身が壊れている: リトライせず次の URL へ
+            _log.warning("embed: %s", e)
             last_exc = e
         except httpx.TransportError as e:  # timeout / connect / read / protocol / proxy ...
             _log.warning("embed: %s unreachable (%s), trying fallback", url, type(e).__name__)
