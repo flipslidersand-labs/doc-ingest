@@ -107,7 +107,9 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
   address is globally routable (private, loopback, link-local, CGNAT, multicast, reserved, Teredo
   and NAT64 are refused). `safe_get` / `safe_download` re-check every redirect hop (max 5), connect
   only to addresses validated at connect time (prevents DNS rebinding), ignore proxy environment
-  variables, and cap the body size (`MAX_DOWNLOAD_BYTES`).
+  variables, and cap the body size (`MAX_DOWNLOAD_BYTES`). A name that cannot be resolved raises
+  `ResolveError` (an `httpx.ConnectError`, not an `UnsafeURLError`): `external` sync retries it up
+  to `MAX_RETRIES` times and logs `resolve failed`, not `blocked`.
 - **Size limits.** `MAX_CHUNKS_PER_DOC`, `MAX_LOCAL_BYTES`, `MAX_DOWNLOAD_BYTES` bound the work an
   oversized or hostile input can cause.
 - **Secrets stay out of logs.** `core/redact.py` strips URLs from exception text (a Discord webhook

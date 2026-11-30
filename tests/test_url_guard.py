@@ -13,6 +13,7 @@ import respx
 from core import qdrant
 from core.url_guard import (
     MAX_REDIRECTS,
+    ResolveError,
     UnsafeURLError,
     assert_safe_url,
     safe_download,
@@ -69,8 +70,12 @@ class TestAssertSafeUrl:
             "socket.getaddrinfo",
             side_effect=socket.gaierror("Name or service not known"),
         )
-        with pytest.raises(UnsafeURLError, match="Cannot resolve"):
-            assert_safe_url("https://this-host-does-not-exist.invalid/")
+        # 一時的な名前解決の失敗は「安全でない URL」ではない (#420)
+        with pytest.raises(ResolveError, match="Cannot resolve") as ei:
+            assert_safe_url("https://this-host-does-not-exist.invalid/?token=SECRET")
+        assert not isinstance(ei.value, UnsafeURLError)
+        assert isinstance(ei.value, httpx.RequestError)
+        assert "SECRET" not in str(ei.value)
 
     def test_public_ip_passes(self, mocker):
         mocker.patch(

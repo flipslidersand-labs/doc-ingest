@@ -599,6 +599,50 @@ class TestFailedResult:
         result = _fetch_source({"url": "https://10.0.0.1/x"}, force=False, now="n")
         assert result.status == "failed" and result.points == []
 
+    def test_dns_failure_is_retried_and_not_logged_as_blocked(self, mocker, caplog):
+        """#420: getaddrinfo の gaierror は MAX_RETRIES 回リトライし、blocked とは書かない。"""
+        import socket
+
+        from ingest.external import MAX_RETRIES, _fetch_source
+
+        sleep = mocker.patch("time.sleep")
+        gai = mocker.patch("socket.getaddrinfo", side_effect=socket.gaierror("Temporary failure"))
+        with caplog.at_level("DEBUG", logger="ingest.external"):
+            result = _fetch_source({"url": "https://a.example/x?t=SECRET"}, force=False, now="n")
+        assert result.status == "failed"
+        assert gai.call_count == MAX_RETRIES
+        assert sleep.call_count == MAX_RETRIES - 1
+        assert "blocked" not in caplog.text
+        assert "resolve failed" in caplog.text
+        assert "SECRET" not in caplog.text
+
+    def test_dns_failure_during_fetch_is_retried(self, mocker, caplog):
+        from core.url_guard import ResolveError
+        from ingest.external import MAX_RETRIES, _fetch_with_retry
+
+        mocker.patch("time.sleep")
+        m = mocker.patch("ingest.external.safe_get", side_effect=ResolveError("Cannot resolve"))
+        with caplog.at_level("DEBUG", logger="ingest.external"):
+            assert _fetch_with_retry("https://example.com", {}) is None
+        assert m.call_count == MAX_RETRIES
+        assert "blocked" not in caplog.text
+
+    def test_private_address_is_not_retried(self, mocker, caplog):
+        import socket
+
+        from ingest.external import _fetch_source
+
+        sleep = mocker.patch("time.sleep")
+        gai = mocker.patch(
+            "socket.getaddrinfo",
+            return_value=[(socket.AF_INET, None, None, None, ("10.0.0.1", 0))],
+        )
+        result = _fetch_source({"url": "https://a.example/x"}, force=False, now="n")
+        assert result.status == "failed"
+        assert gai.call_count == 1
+        sleep.assert_not_called()
+        assert "blocked" in caplog.text
+
     def test_an_exception_in_a_worker_is_reported_failed_and_the_rest_continue(self, mocker):
         """スレッド内の予期しない例外 (Phase 1 の隔離) も _failed で返る。"""
         import ingest.external as ext
