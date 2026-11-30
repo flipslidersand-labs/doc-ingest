@@ -166,8 +166,37 @@ def chunk_text(text: str, chunk_tokens: int = 200) -> list[dict]:
     return chunks
 
 
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def _split_sections(text: str) -> list[str]:
+    """Split on line-start ``## `` / ``### `` outside fenced code blocks (#397).
+
+    A fence closes with the same character, at least as long as the opener, and nothing but
+    whitespace after it (CommonMark). An unclosed fence runs to the end of the text.
+    """
+    sections: list[str] = []
+    current: list[str] = []
+    fence = ""  # 開いているフェンスの文字列 (空なら外)
+    for line in text.split("\n"):
+        m = _FENCE_RE.match(line)
+        if fence:
+            closes = m and m.group(1)[0] == fence[0] and len(m.group(1)) >= len(fence)
+            if closes and not m.group(2).strip():
+                fence = ""
+        elif m and not (m.group(1)[0] == "`" and "`" in m.group(2)):
+            fence = m.group(1)
+        elif re.match(r"#{2,3} ", line):
+            sections.append("\n".join(current))
+            current = [line.split(" ", 1)[1]]
+            continue
+        current.append(line)
+    sections.append("\n".join(current))
+    return sections
+
+
 def chunk_markdown(text: str, max_section_tokens: int = MAX_SECTION_TOKENS) -> list[dict]:
-    sections = re.split(r"(?m)^#{2,3} ", text)
+    sections = _split_sections(text)
     chunks = []
     idx = 0
     for section in sections:
