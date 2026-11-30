@@ -643,6 +643,89 @@ class TestOversizedPage:
         assert "blocked" in caplog.text and "exceeds" in caplog.text
 
 
+ARTICLE_HTML = (
+    "<html><head><title>Guide</title><script>var tracker = 1;</script></head><body>"
+    "<nav><a href='/'>home</a></nav><article><h1>Install Guide</h1>"
+    + "".join(
+        f"<p>Paragraph {i}: this sentence explains how the installation works in detail, "
+        "covering prerequisites, configuration and verification steps for operators.</p>"
+        for i in range(8)
+    )
+    + "</article><script>alert('x')</script></body></html>"
+)
+
+
+class TestExternalHtml:
+    """#399: HTML 応答は markdown 抽出してから chunk する。生 HTML は格納しない (#40)。"""
+
+    URL = "https://example.com/api"
+
+    def _mock(self, mocker, headers, text, etag='"new"'):
+        respx.get(self.URL).mock(
+            return_value=httpx.Response(200, text=text, headers={**headers, "etag": etag})
+        )
+        return mocker.patch("ingest.external.extract_markdown", wraps=_real_extract())
+
+    @respx.mock
+    def test_html_response_is_extracted_into_chunks(self, mock_sources, mocker):
+        extract = self._mock(mocker, {"content-type": "text/html; charset=utf-8"}, ARTICLE_HTML)
+        from ingest.external import sync_external
+
+        sync_external(force=True)
+
+        extract.assert_called_once()
+        qdrant.upsert.assert_called_once()
+        points = qdrant.upsert.call_args[0][1]
+        assert points
+        for p in points:
+            for raw in ("<html", "<script", "<nav", "</p>"):
+                assert raw not in p["text"]
+        assert "Install Guide" in "".join(p["text"] for p in points)
+
+    @respx.mock
+    def test_empty_extraction_skips_and_keeps_etag(self, mock_sources, mocker):
+        respx.get(self.URL).mock(
+            return_value=httpx.Response(
+                200, text=ARTICLE_HTML, headers={"content-type": "text/html", "etag": '"new"'}
+            )
+        )
+        mocker.patch("ingest.external.extract_markdown", return_value=None)
+        source = {**SOURCES[0], "last_etag": '"old"'}
+        mocker.patch("ingest.external._load_sources", return_value=[source])
+        replace = mocker.patch("ingest.external.replace_points")
+        from ingest.external import _fetch_source, sync_external
+
+        result = _fetch_source(dict(source), force=True, now="n")
+        assert result.status == "skipped"
+        assert result.points == []
+
+        sync_external(force=True)
+
+        qdrant.upsert.assert_not_called()
+        qdrant.delete_by_ids.assert_not_called()
+        replace.assert_not_called()
+        assert source["last_etag"] == '"old"'
+        assert "failed_at" not in source
+
+    @respx.mock
+    def test_doctype_body_without_content_type_is_treated_as_html(self, mock_sources, mocker):
+        html = "<!DOCTYPE html>\n" + ARTICLE_HTML
+        extract = self._mock(mocker, {}, html)
+        from ingest.external import sync_external
+
+        sync_external(force=True)
+
+        extract.assert_called_once_with(html)
+        qdrant.upsert.assert_called_once()
+        assert "<script" not in "".join(p["text"] for p in qdrant.upsert.call_args[0][1])
+
+
+def _real_extract():
+    from core.html import extract_markdown
+
+    return extract_markdown
+
+
 class TestExternalTrust:
     @respx.mock
     def test_points_are_marked_external(self, mocker):

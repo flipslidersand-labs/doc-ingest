@@ -10,11 +10,10 @@ from qdrant_client.http.exceptions import UnexpectedResponse
 from qdrant_client.models import Distance, PayloadSchemaType, PointStruct, VectorParams
 
 from core.config import get_settings
-from core.embedding import embed
+from core.embedding import VECTOR_SIZE, embed
 
 _log = logging.getLogger(__name__)
 
-VECTOR_SIZE = 768  # multilingual-e5-base
 
 _client: QdrantClient | None = None
 _client_lock = threading.Lock()
