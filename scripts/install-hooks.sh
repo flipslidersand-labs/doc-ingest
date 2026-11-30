@@ -2,10 +2,9 @@
 # Install doc-ingest post-commit hook into one or more git repos.
 #
 # Usage:
-#   bash scripts/install-hooks.sh                        # use DEFAULT_REPOS below
-#   bash scripts/install-hooks.sh /path/to/repo ...     # explicit repos
-#   bash scripts/install-hooks.sh --dry-run             # preview without writing
-#   bash scripts/install-hooks.sh --uninstall           # remove from all repos
+#   bash scripts/install-hooks.sh /path/to/repo ...     # repos are required (no default list)
+#   bash scripts/install-hooks.sh --dry-run /path/to/repo ...   # preview without writing
+#   bash scripts/install-hooks.sh --uninstall /path/to/repo ... # remove from the given repos
 #   bash scripts/install-hooks.sh --notes [/path/to/vault]   # Obsidian vault: run `notes` (default ~/notes)
 
 set -euo pipefail
@@ -13,15 +12,9 @@ set -euo pipefail
 DOC_INGEST_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 MARKER="# doc-ingest-hook"
 
-# Repos to install into when no arguments are given.
-# NOTE: mesh-drop and fluxion moved from the flipslidersand org to
-# flipslidersand-labs on 2026-09-15. If repos move org/path again, update
-# this list (or pass explicit paths as arguments instead).
-DEFAULT_REPOS=(
-  "$HOME/projects/flipslidersand-labs/mesh-drop"
-  "$HOME/projects/forge"
-  "$HOME/projects/flipslidersand-labs/fluxion"
-)
+# #411: no built-in repo list (it held machine-specific paths). Repos are always passed
+# explicitly; only --notes has a default target (~/notes, set below).
+DEFAULT_REPOS=()
 
 # The snippet appended to (or placed in) the hook
 # Loads .env without shell evaluation (fixes #80/#129: arbitrary command
@@ -113,23 +106,44 @@ esac
 SNIPPET="${SNIPPET%%"$_PLACEHOLDER"*}$(printf '%q' "$DOC_INGEST_DIR")${SNIPPET#*"$_PLACEHOLDER"}"
 
 if [ ${#REPOS[@]} -eq 0 ]; then
-  REPOS=("${DEFAULT_REPOS[@]}")
+  REPOS=(${DEFAULT_REPOS[@]+"${DEFAULT_REPOS[@]}"})
 fi
+
+if [ ${#REPOS[@]} -eq 0 ]; then
+  echo "usage: install-hooks.sh [--dry-run] [--uninstall] <repo-path>..." >&2
+  echo "       install-hooks.sh --notes [--dry-run] [--uninstall] [vault-path]  (default ~/notes)" >&2
+  exit 2
+fi
+
+OK=0
+SKIPPED=0
+MISSING=0
 
 # --- main loop ---
 for repo in "${REPOS[@]}"; do
   hook="$repo/.git/hooks/post-commit"
 
+  if [ ! -e "$repo" ]; then
+    echo "warn  $repo  (does not exist)" >&2
+    echo "skip  $repo  (does not exist)"
+    SKIPPED=$((SKIPPED + 1))
+    MISSING=$((MISSING + 1))
+    continue
+  fi
+
   if [ ! -d "$repo/.git" ]; then
     echo "skip  $repo  (not a git repo)"
+    SKIPPED=$((SKIPPED + 1))
     continue
   fi
 
   if [ "$UNINSTALL" -eq 1 ]; then
     if [ ! -f "$hook" ] || ! grep -qF "$MARKER" "$hook" 2>/dev/null; then
       echo "skip  $repo  (not installed)"
+      SKIPPED=$((SKIPPED + 1))
       continue
     fi
+    OK=$((OK + 1))
     if [ "$DRY_RUN" -eq 1 ]; then
       echo "dry   $repo  (would remove hook snippet)"
     else
@@ -150,6 +164,7 @@ PY
 
   if grep -qF "$MARKER" "$hook" 2>/dev/null; then
     echo "skip  $repo  (already installed)"
+    SKIPPED=$((SKIPPED + 1))
     continue
   fi
 
@@ -157,9 +172,11 @@ PY
   # execution, #80/#221). Appending ours would run doc-ingest twice, so ask for removal instead.
   if grep -qE '^[^#]*(^|[ ;{])\. +"?\$_?D(OC_INGEST_DIR)?/\.env' "$hook" 2>/dev/null; then
     echo "legacy $repo  (unsafe hand-written hook sources .env: remove $hook, then re-run)" >&2
+    SKIPPED=$((SKIPPED + 1))
     continue
   fi
 
+  OK=$((OK + 1))
   if [ "$DRY_RUN" -eq 1 ]; then
     if [ -f "$hook" ]; then
       echo "dry   $repo  (would append to existing hook)"
@@ -178,3 +195,9 @@ PY
     echo "created $hook"
   fi
 done
+
+echo "summary: $OK ok, $SKIPPED skipped"
+# Every target was a nonexistent path: nothing could be done, so tell the caller.
+if [ "$MISSING" -eq "${#REPOS[@]}" ]; then
+  exit 1
+fi
