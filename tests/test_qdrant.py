@@ -3,6 +3,7 @@
 import socket
 import threading
 import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import httpx
@@ -534,3 +535,44 @@ class TestReplacePoints:
         calls = self._wire(mocker, [1])
         q.replace_points("c", "file_path", "a.md", [{"id": 1}])
         calls.delete.assert_not_called()
+
+
+class TestListCollectionsLastIngested:
+    """#427: last_ingested の '—' (空) の生成元と日時の整形を core 層で固定する。"""
+
+    @staticmethod
+    def _client(scroll_return):
+        c = MagicMock()
+        c.get_collections.return_value = SimpleNamespace(collections=[SimpleNamespace(name="c1")])
+        c.get_collection.return_value = SimpleNamespace(points_count=0)
+        c.scroll.return_value = scroll_return
+        return c
+
+    @pytest.mark.parametrize(
+        "scroll_return",
+        [
+            ([], None),
+            ([SimpleNamespace(payload=None)], None),
+            ([SimpleNamespace(payload={})], None),
+            ([SimpleNamespace(payload={"ingested_at": ""})], None),
+        ],
+        ids=["no-records", "payload-none", "no-key", "empty-value"],
+    )
+    def test_empty_inputs_give_dash(self, monkeypatch, scroll_return):
+        monkeypatch.setattr(q, "_client", self._client(scroll_return))
+        assert q.list_collections()[0]["last_ingested"] == "—"
+
+    @pytest.mark.parametrize(
+        ("raw", "expected"),
+        [
+            ("2026-11-01T09:30:00Z", "2026-11-01 09:30:00"),
+            ("2026-11-01T09:30:00.123456+00:00", "2026-11-01 09:30:00"),
+            ("2026-11-01", "2026-11-01"),
+            ("2026-11-01T09", "2026-11-01 09"),
+            ("20261101", "20261101"),
+        ],
+    )
+    def test_short_or_odd_timestamps_are_truncated_without_error(self, monkeypatch, raw, expected):
+        rec = SimpleNamespace(payload={"ingested_at": raw})
+        monkeypatch.setattr(q, "_client", self._client(([rec], None)))
+        assert q.list_collections()[0]["last_ingested"] == expected
