@@ -141,10 +141,24 @@ def ingest_markdown_files(
     return IngestResult(files_failed=files_failed, chunks_skipped=chunks_skipped)
 
 
-def changed_matching(is_target: Callable[[Path], bool]) -> list[Path]:
-    """The files changed in the last commit for which *is_target* is true."""
+def changed_matching(
+    is_target: Callable[[Path], bool],
+    *,
+    is_removable: Callable[[Path], bool] | None = None,
+) -> list[Path]:
+    """The files changed in the last commit for which *is_target* is true.
+
+    *is_removable* additionally lets through paths that no longer exist (deleted or renamed
+    away) when it is true for them, so their points are removed even if *is_target* now rejects
+    the path (#428).
+    """
     # 絞り込みはリポルート相対のまま行い、開けるパス (cwd 相対) にしてから返す (#354)
-    return resolve_from_cwd(p for p in changed_files() if is_target(p))
+    rel = [p for p in changed_files() if is_target(p) or (is_removable and is_removable(p))]
+    resolved = resolve_from_cwd(rel)
+    # repo root 不明のとき resolved は空 (resolve_from_cwd) なので zip も空になる
+    return [
+        r for p, r in zip(rel, resolved, strict=False) if is_target(p) or not os.path.lexists(r)
+    ]
 
 
 def _target_relative(file: str) -> Path:
