@@ -356,6 +356,30 @@ class TestIngestPdfSafety:
         assert all(c.kwargs["local_only"] is False for c in distill.call_args_list)
 
     @respx.mock
+    def test_plain_signed_plain_redirect_chain_is_private(self, mocker, redirect_dns):
+        """#424: 素 -> 署名付き -> 素 と辿っても、署名付きを経由したので非公開扱い。"""
+        respx.get("https://example.com/paper.pdf").mock(
+            return_value=httpx.Response(
+                302, headers={"location": "https://files.example.com/p.pdf?X-Amz-Signature=S"}
+            )
+        )
+        respx.get("https://files.example.com/p.pdf").mock(
+            return_value=httpx.Response(302, headers={"location": "https://cdn.example.com/f.pdf"})
+        )
+        respx.get("https://cdn.example.com/f.pdf").mock(
+            return_value=httpx.Response(200, content=b"%PDF-fake")
+        )
+        self._patches(mocker)
+        distill = mocker.patch("ingest.pdf.distill_text", return_value="d")
+
+        from ingest.pdf import ingest_pdf
+
+        ingest_pdf("https://example.com/paper.pdf")
+
+        assert distill.call_count > 0
+        assert all(c.kwargs["local_only"] is True for c in distill.call_args_list)
+
+    @respx.mock
     def test_redirect_to_plain_url_stays_public(self, mocker, redirect_dns):
         respx.get("https://example.com/paper.pdf").mock(
             return_value=httpx.Response(302, headers={"location": "https://cdn.example.com/p.pdf"})
