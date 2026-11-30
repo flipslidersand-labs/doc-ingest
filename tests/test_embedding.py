@@ -217,6 +217,25 @@ def test_embed_fallback_use_is_logged(monkeypatch, caplog):
 
 
 @respx.mock
+def test_embed_logs_do_not_leak_url_query_or_userinfo(monkeypatch, caplog):
+    import logging
+
+    primary = "http://user:PASSWD@embed.test/embed?token=SECRET"
+    fallback = "http://embed-fb.test/embed?token=FBSECRET"
+    override_settings(embed_batch=16)
+    override_settings(embed_url=primary)
+    override_settings(embed_fallback_url=fallback)
+    monkeypatch.setattr(emb, "EMBED_RETRIES", 2)
+    respx.post(primary).mock(side_effect=httpx.ReadTimeout("slow"))
+    respx.post(fallback).mock(return_value=httpx.Response(200, json={"vectors": [[0.1] * 768]}))
+    with patch("time.sleep"), caplog.at_level(logging.DEBUG, logger="core.embedding"):
+        emb.embed(["t"])
+    assert "retry" in caplog.text and "using fallback" in caplog.text
+    for secret in ("SECRET", "PASSWD", "FBSECRET"):
+        assert secret not in caplog.text
+
+
+@respx.mock
 def test_embed_non_http_error_is_not_retried(monkeypatch):
     """壊れたレスポンスはリトライせず、EmbeddingError として伝播する (#398: 旧 KeyError)。"""
     override_settings(embed_batch=16)

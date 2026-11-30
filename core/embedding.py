@@ -95,7 +95,7 @@ def _embed_batch(texts: list[str], mode: Mode = "index") -> list[list[float]]:
                 EMBED_RETRIES,
                 len(texts),
                 type(e).__name__,
-                url,
+                strip_url(url),
             )
 
         try:
@@ -113,11 +113,13 @@ def _embed_batch(texts: list[str], mode: Mode = "index") -> list[list[float]]:
             _log.warning("embed: %s", e)
             last_exc = e
         except httpx.TransportError as e:  # timeout / connect / read / protocol / proxy ...
-            _log.warning("embed: %s unreachable (%s), trying fallback", url, type(e).__name__)
+            _log.warning(
+                "embed: %s unreachable (%s), trying fallback", strip_url(url), type(e).__name__
+            )
             last_exc = e
         else:
             if url != cfg.embed_url:
-                _log.warning("embed: using fallback %s (primary unavailable)", url)
+                _log.warning("embed: using fallback %s (primary unavailable)", strip_url(url))
             return vectors
     if isinstance(last_exc, httpx.HTTPStatusError):
         # str(last_exc) は query・userinfo 付きの URL を含む。連鎖も切る (#431)
