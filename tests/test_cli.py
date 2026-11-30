@@ -419,6 +419,39 @@ class TestIngestRuntimeFailures:
         assert any(r.exc_info for r in caplog.records)
 
 
+def _http_status_error():
+    import httpx
+
+    request = httpx.Request("GET", "https://h/p?token=SECRET")
+    return httpx.HTTPStatusError("x", request=request, response=httpx.Response(404))
+
+
+class TestHttpStatusErrorConversion:
+    """#400: httpx.HTTPStatusError は URL の query を伏せた 1 行の ClickException になる。"""
+
+    def _check(self, result):
+        assert result.exit_code == 1
+        assert isinstance(result.exception, SystemExit)  # ClickException 経由
+        assert "SECRET" not in result.output
+        assert "token" not in result.output
+        assert "Traceback" not in result.output
+        lines = result.output.strip().splitlines()
+        assert len(lines) == 1 and lines[0].startswith("Error:")
+        assert "HTTP 404" in lines[0] and "https://h/p" in lines[0]
+
+    def test_arxiv_http_status_error_is_redacted_one_line_error(self, mocker):
+        mocker.patch("cli.assert_safe_url")
+        mocker.patch("cli.ingest_arxiv", side_effect=_http_status_error())
+        result = CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
+        self._check(result)
+
+    def test_pdf_http_status_error_is_redacted_one_line_error(self, mocker):
+        mocker.patch("ingest.pdf.ingest_pdf", side_effect=_http_status_error())
+        result = CliRunner().invoke(main, ["pdf", "https://example.com/a.pdf"])
+        self._check(result)
+        assert "取得に失敗しました" in result.output
+
+
 class TestListCommand:
     def test_empty_prints_no_collections(self, mocker):
         mocker.patch("core.qdrant.list_collections", return_value=[])
