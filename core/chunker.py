@@ -33,7 +33,12 @@ def cap_chunks(chunks: list[dict], label: str) -> list[dict]:
 
 
 def _count_tokens(text: str) -> int:
-    return len(_enc.encode(text))
+    return len(_encode(text))
+
+
+def _encode(text: str) -> list[int]:
+    # 本文中の <|endoftext|> 等は特殊トークンではなく通常の文字列として数える (#395)
+    return _enc.encode(text, disallowed_special=())
 
 
 def _has_content(text: str) -> bool:
@@ -49,7 +54,7 @@ def _hard_split_tokens(text: str, max_tokens: int) -> list[str]:
     moved back to the nearest token boundary that is also a valid UTF-8 boundary. Joining the
     pieces gives back exactly *text*.
     """
-    token_bytes = _enc.decode_tokens_bytes(_enc.encode(text))
+    token_bytes = _enc.decode_tokens_bytes(_encode(text))
     n = len(token_bytes)
     pieces: list[str] = []
     start = 0

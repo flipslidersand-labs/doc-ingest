@@ -53,7 +53,7 @@ The flow differs per source:
 | Source | Fetch | Chunk | Distil | Write |
 |--------|-------|-------|--------|-------|
 | `external` (`sync`) | HTTPS via `safe_get` (optionally through the Jina reader when `render: true`), ETag / `If-None-Match`, HTML to markdown | `chunk_markdown`, sections capped at 300 tokens | none: raw chunks are embedded (public documents) | `replace_points` keyed on `source_url` |
-| `design`, `notes` | local `.md` files: the FILE argument, or files changed in the last commit | `chunk_markdown` | per chunk, local LLM only; a failed chunk is skipped | `replace_points` keyed on `file_path`; ids of failed chunks are kept (`keep_extra_ids`) |
+| `design`, `notes` | local `.md` files: the FILE argument, or files changed in the last commit (`design` skips anything under `node_modules`, `vendor`, `third_party`, `.venv`, `venv`, `site-packages` or `.git`) | `chunk_markdown` | per chunk, local LLM only; a failed chunk is skipped | `replace_points` keyed on `file_path`; ids of failed chunks are kept (`keep_extra_ids`) |
 | `arxiv` | arXiv API (+ first part of the PDF), or a blog page | none: one point per paper/page | whole abstract/body in one call (local, then Anthropic) | plain `upsert` (point id derived from the arxiv id or URL) |
 | `pdf` | local file or HTTPS URL | `chunk_text` | per chunk, local LLM; Anthropic fallback only for URLs or with `--allow-cloud`; a `DistillError` is not caught per chunk | `replace_points` keyed on `doc_id` |
 
@@ -67,6 +67,8 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
 - Qdrant (vectors, size 768, cosine; `ingested_at` datetime index created with the collection).
 - An HTTP embedding service (`EMBED_URL`, optional `EMBED_FALLBACK_URL`) that serves
   multilingual-e5-base style vectors and applies the `passage:` / `query:` prefix from the request `mode`.
+  A 200 response is validated (JSON, `vectors` list, one 768-dim vector per text); a malformed one
+  raises `EmbeddingError`, is not retried, and moves on to the fallback URL.
 - A local llama-server (OpenAI-compatible `/v1/chat/completions`) for distillation.
 - Anthropic API (optional, `ANTHROPIC_API_KEY`) as distillation fallback for public sources.
 - Jina reader (`https://r.jina.ai/`) for JavaScript-rendered external sources marked `render: true`.
@@ -138,6 +140,7 @@ doc-ingest は、外部 API ドキュメント・自前の設計ドキュメン�
 上の mermaid 図のとおり、取得 → チャンク → 蒸留 → 埋め込み → Qdrant への upsert / 置換 の順に流れます。ソースごとの違いは上の表を参照してください。要点は次のとおりです。
 
 - `external`(sync)は蒸留せず生チャンクを埋め込む(公開ドキュメントのため)。
+- `design` はパスのどこかに `node_modules` / `vendor` / `third_party` / `.venv` / `venv` / `site-packages` / `.git` があるファイルを対象外にする(`--file` 指定でも拒否。サブモジュールは判定しない)。
 - `design` / `notes` はチャンクごとにローカル LLM のみで要約し、失敗したチャンクは埋め込まず、旧 point も消さない(`keep_extra_ids`)。
 - `arxiv` はチャンク分割せず 1 件 1 point を upsert する。
 - `pdf` は `chunk_text` で分割し、`doc_id` 単位で置換する。
