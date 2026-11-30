@@ -230,6 +230,10 @@ def pdf(path: str, tags: str, allow_cloud: bool):
         raise click.ClickException(f"ファイルが見つかりません: {path}")
     except UnsafeURLError as e:
         raise click.ClickException(f"取り込めない URL です: {e}")
+    except PermissionError as e:  # base 外のパス
+        raise click.ClickException(f"読み込みが許可されていません: {redact_urls(e)}") from e
+    except ValueError as e:  # 不正 URL (urlsplit) など。URL の query は伏せる
+        raise click.ClickException(f"入力が不正です: {redact_urls(e)}") from e
     except httpx.HTTPStatusError as e:  # str(e) は query 付きの URL を含むので伏せて出す
         raise click.ClickException(f"取得に失敗しました: {describe_http_error(e)}") from e
 

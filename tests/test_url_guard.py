@@ -864,6 +864,32 @@ def test_strip_url_drops_userinfo(url, expected):
     assert strip_url(url) == expected
 
 
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://u:p@a.example\\@evil/p",
+        "https://a.example\\@evil/p",
+        "https://u:p@a.example\\@evil:8443/p?t=S#f",
+    ],
+)
+def test_strip_url_backslash_netloc_matches_connect_host(url):
+    """`\\` を含む netloc でも、表示ホストは検査 (urlsplit) と接続 (httpx) のホストと一致する (#385)。"""
+    from urllib.parse import urlsplit
+
+    from core.url_guard import strip_url
+
+    out = strip_url(url)
+    assert urlsplit(out).hostname == urlsplit(url).hostname == httpx.URL(url).host
+    assert "@" not in out
+    assert "u:p" not in out
+    assert "t=S" not in out
+
+
+def test_backslash_host_without_at_is_rejected():
+    with pytest.raises(UnsafeURLError):
+        assert_safe_url("https://a.example\\b/p")
+
+
 def test_unsafe_url_error_does_not_leak_userinfo():
     with pytest.raises(UnsafeURLError) as ei:
         assert_safe_url("http://user:SECRETPW@a.example/p")

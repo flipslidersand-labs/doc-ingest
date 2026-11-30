@@ -2,6 +2,7 @@
 
 from typing import ClassVar
 
+import pytest
 from click.testing import CliRunner
 
 from cli import main
@@ -164,6 +165,57 @@ class TestSearchCommand:
         result = CliRunner().invoke(main, ["search", "q"])
         assert "section:" not in result.output
 
+    @staticmethod
+    def _preview_line(mocker, text, nugget_source_len=None):
+        """search を実行し、本文プレビュー行 (最終行) から先頭 4 空白を除いて返す。"""
+        hit = {"score": 0.9, "source_url": "https://example.com", "text": text}
+        args = ["search", "q"]
+        if nugget_source_len is not None:
+            hit["nugget_source_len"] = nugget_source_len
+            args.append("--nugget")
+            mocker.patch("core.qdrant.search", return_value=[{**hit, "text": "full"}])
+            mocker.patch("core.nugget.apply_nuggets", return_value=[hit])
+        else:
+            mocker.patch("core.qdrant.search", return_value=[hit])
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 0
+        line = result.output.splitlines()[-1]
+        assert line.startswith("    ")
+        return line[4:]
+
+    @pytest.mark.parametrize(
+        ("length", "expected_len", "ellipsis"),
+        [(199, 199, False), (200, 200, False), (201, 200, True)],
+    )
+    def test_search_preview_truncates_at_200_chars(self, mocker, length, expected_len, ellipsis):
+        preview = self._preview_line(mocker, "a" * length)
+        assert preview == "a" * expected_len + ("…" if ellipsis else "")
+
+    def test_search_preview_newlines_become_spaces_on_one_line(self, mocker):
+        preview = self._preview_line(mocker, "line1\nline2\nline3")
+        assert preview == "line1 line2 line3"
+
+    def test_search_preview_newline_within_first_200_chars_of_long_text(self, mocker):
+        preview = self._preview_line(mocker, "a\n" + "b" * 300)
+        assert preview == "a " + "b" * 198 + "…"
+
+    def test_search_nugget_appends_source_len_note_without_ellipsis(self, mocker):
+        preview = self._preview_line(mocker, "c" * 250, nugget_source_len=1234)
+        assert preview == "c" * 200 + " (nugget from 1234c)"
+        assert "…" not in preview
+
+    def test_search_nugget_short_text_has_note_only(self, mocker):
+        preview = self._preview_line(mocker, "short nugget", nugget_source_len=50)
+        assert preview == "short nugget (nugget from 50c)"
+
+    def test_search_nugget_source_len_zero_has_no_note(self, mocker):
+        # 現仕様: nugget_source_len=0 は falsy で注記なし。長文なら通常の '…' 判定に落ちる。
+        short = self._preview_line(mocker, "short nugget", nugget_source_len=0)
+        assert short == "short nugget"
+        long = self._preview_line(mocker, "d" * 201, nugget_source_len=0)
+        assert long == "d" * 200 + "…"
+        assert "nugget from" not in long
+
 
 class TestArxivCommand:
     def test_arxiv_calls_ingest_arxiv(self, mocker):
@@ -311,6 +363,27 @@ class TestPdfValidation:
         assert "取り込めない URL" in result.output and "blocked address" in result.output
         assert "Traceback" not in result.output
 
+    def test_pdf_permission_error_is_a_one_line_error_not_a_traceback(self, mocker):
+        mocker.patch(
+            "ingest.pdf.ingest_pdf",
+            side_effect=PermissionError("outside base: /etc/x.pdf"),
+        )
+        result = CliRunner().invoke(main, ["pdf", "/etc/x.pdf"])
+        assert result.exit_code == 1
+        assert result.output.startswith("Error:") and "outside base" in result.output
+        assert "Traceback" not in result.output
+
+    def test_pdf_malformed_url_is_a_one_line_error_not_a_traceback(self, mocker):
+        mocker.patch(
+            "ingest.pdf.ingest_pdf",
+            side_effect=ValueError("bad url https://h/a.pdf?token=SECRET"),
+        )
+        result = CliRunner().invoke(main, ["pdf", "http://["])
+        assert result.exit_code == 1
+        assert "Traceback" not in result.output
+        assert "SECRET" not in result.output
+        assert result.output.startswith("Error:")
+
     def test_pdf_allow_cloud_flag_is_opt_in(self, mocker):
         mock_ingest = mocker.patch("ingest.pdf.ingest_pdf")
         CliRunner().invoke(main, ["pdf", "/some/file.pdf", "--allow-cloud"])
@@ -370,6 +443,39 @@ class TestIngestRuntimeFailures:
             result = CliRunner().invoke(main, ["-v", "arxiv", "https://arxiv.org/abs/1706.03762"])
         assert result.exit_code == 1
         assert any(r.exc_info for r in caplog.records)
+
+
+def _http_status_error():
+    import httpx
+
+    request = httpx.Request("GET", "https://h/p?token=SECRET")
+    return httpx.HTTPStatusError("x", request=request, response=httpx.Response(404))
+
+
+class TestHttpStatusErrorConversion:
+    """#400: httpx.HTTPStatusError は URL の query を伏せた 1 行の ClickException になる。"""
+
+    def _check(self, result):
+        assert result.exit_code == 1
+        assert isinstance(result.exception, SystemExit)  # ClickException 経由
+        assert "SECRET" not in result.output
+        assert "token" not in result.output
+        assert "Traceback" not in result.output
+        lines = result.output.strip().splitlines()
+        assert len(lines) == 1 and lines[0].startswith("Error:")
+        assert "HTTP 404" in lines[0] and "https://h/p" in lines[0]
+
+    def test_arxiv_http_status_error_is_redacted_one_line_error(self, mocker):
+        mocker.patch("cli.assert_safe_url")
+        mocker.patch("cli.ingest_arxiv", side_effect=_http_status_error())
+        result = CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
+        self._check(result)
+
+    def test_pdf_http_status_error_is_redacted_one_line_error(self, mocker):
+        mocker.patch("ingest.pdf.ingest_pdf", side_effect=_http_status_error())
+        result = CliRunner().invoke(main, ["pdf", "https://example.com/a.pdf"])
+        self._check(result)
+        assert "取得に失敗しました" in result.output
 
 
 class TestListCommand:

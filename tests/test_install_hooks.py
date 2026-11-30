@@ -177,6 +177,36 @@ class TestNotesHook:
         assert "not a git repo" in r.stdout
 
 
+class TestNoBuiltInTargets:
+    """#411: DEFAULT_REPOS embedded personal paths that do not exist on other machines."""
+
+    def test_the_script_embeds_no_default_repo_list(self):
+        text = INSTALL_HOOKS.read_text(encoding="utf-8")
+        assert "$HOME/projects" not in text
+        assert "mesh-drop" not in text and "fluxion" not in text
+
+    @pytest.mark.parametrize("flags", [[], ["--dry-run"], ["--uninstall"]])
+    def test_no_target_prints_usage_and_fails_without_touching_anything(self, tmp_path, flags):
+        r = _run_install(*flags, home=tmp_path)
+        assert r.returncode != 0
+        assert "usage" in r.stderr.lower()
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_nonexistent_path_is_warned_skipped_and_counted(self, tmp_path):
+        good = _git_init(tmp_path, "good")
+        missing = tmp_path / "gone"
+        r = _run_install(str(missing), str(good), home=tmp_path)
+        assert r.returncode == 0, r.stderr
+        assert f"{missing}" in r.stderr and "does not exist" in r.stderr
+        assert _hook(good).exists(), "the remaining valid repo is still installed"
+        assert "summary: 1 ok, 1 skipped" in r.stdout
+
+    def test_only_nonexistent_paths_fail_with_a_nonzero_exit(self, tmp_path):
+        r = _run_install(str(tmp_path / "gone"), home=tmp_path)
+        assert r.returncode != 0
+        assert "summary: 0 ok, 1 skipped" in r.stdout
+
+
 class TestReadmeDoesNotTeachTheUnsafePattern:
     def test_readme_never_sources_env_in_a_hook_recipe(self):
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8")
