@@ -42,6 +42,24 @@ def _repo_info(directory: Path) -> tuple[Path, str] | None:
     return Path(top).resolve(), main_dir.name
 
 
+REPO_ID_LEN = 12
+
+
+def repo_root_id(path: str | Path) -> str | None:
+    """Repo identity that survives directory renames: first 12 hex of the root commit SHA (#410).
+
+    Several root commits → the smallest SHA. None when git cannot say: outside a repo, no commit
+    yet, or a shallow clone (its "root" is only the cut-off point and differs per clone).
+    """
+    d = Path(path)
+    if not d.is_dir():
+        d = _nearest_existing_dir(d)
+    if _git(d, "rev-parse", "--is-shallow-repository") != "false":
+        return None
+    roots = _git(d, "rev-list", "--max-parents=0", "HEAD")
+    return min(roots.split())[:REPO_ID_LEN] if roots else None
+
+
 def _nearest_existing_dir(path: Path) -> Path:
     for p in (path.parent, *path.parent.parents):
         if p.is_dir():

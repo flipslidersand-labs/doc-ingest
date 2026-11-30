@@ -4,8 +4,8 @@ import codecs
 import ipaddress
 import re
 import socket
-from collections.abc import Iterator
-from typing import BinaryIO
+from collections.abc import Callable, Iterator
+from typing import BinaryIO, TypeVar
 from urllib.parse import urljoin, urlparse, urlsplit, urlunsplit
 
 import httpcore
@@ -14,6 +14,8 @@ import httpx
 from core.config import get_settings
 
 MAX_REDIRECTS = 5
+
+_T = TypeVar("_T")
 
 # NAT64 (RFC 6052 / 8215): 内部の IPv4 を埋め込んで到達できる。is_global が True を返すので別に拒否する。
 _NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
@@ -216,6 +218,40 @@ def _sniff_html_encoding(content_type: str, body: bytes) -> str | None:
     return _CHARSET_ALLOWLIST.get(label, "utf-8")
 
 
+def _follow_redirects(
+    url: str,
+    handle: Callable[[httpx.Response, str], _T],
+    *,
+    headers: dict | None,
+    timeout: float,
+    max_redirects: int,
+) -> _T:
+    """GET *url*, following redirects by hand and re-validating every hop.
+
+    *handle(resp, current_url)* is called with the open streaming response of the first
+    non-redirect reply and its result is returned. The first *url* is not validated here.
+    """
+    current = url
+    for _ in range(max_redirects + 1):  # 初回リクエスト + 追跡できるリダイレクト max_redirects 回
+        with (
+            _client(timeout) as client,
+            client.stream("GET", current, headers=headers, follow_redirects=False) as resp,
+        ):
+            # 304 (If-None-Match の一致) は Location の無い通常応答。redirect 扱いにしない (#369)
+            if resp.is_redirect and resp.status_code != 304:
+                location = resp.headers.get("location")
+                if not location:
+                    raise UnsafeURLError(
+                        f"redirect with no Location header: {strip_url(current)!r}"
+                    )
+                next_url = urljoin(current, location)
+                assert_safe_url(next_url)
+                current = next_url
+                continue
+            return handle(resp, current)
+    raise UnsafeURLError(f"too many redirects (> {max_redirects}) starting from {strip_url(url)!r}")
+
+
 def safe_get(
     url: str,
     *,
@@ -240,35 +276,23 @@ def safe_get(
     *url* is not already trusted.
     """
     limit = get_settings().max_download_bytes if max_bytes is None else max_bytes
-    current = url
-    for _ in range(max_redirects + 1):  # 初回リクエスト + 追跡できるリダイレクト max_redirects 回
-        with (
-            _client(timeout) as client,
-            client.stream("GET", current, headers=headers, follow_redirects=False) as resp,
-        ):
-            # 304 (If-None-Match の一致) は Location の無い通常応答。redirect 扱いにしない (#369)
-            if resp.is_redirect and resp.status_code != 304:
-                location = resp.headers.get("location")
-                if not location:
-                    raise UnsafeURLError(
-                        f"redirect with no Location header: {strip_url(current)!r}"
-                    )
-                next_url = urljoin(current, location)
-                assert_safe_url(next_url)
-                current = next_url
-                continue
-            body = b"".join(_capped_chunks(resp, limit, current))
-            kept = [(k, v) for k, v in resp.headers.multi_items() if k.lower() not in _BODY_HEADERS]
-            out = httpx.Response(resp.status_code, headers=kept, content=body, request=resp.request)
-            enc = _sniff_html_encoding(resp.headers.get("content-type", ""), body)
-            if enc:
-                out.encoding = enc
-                try:
-                    out.text  # noqa: B018 - 呼び出し側の .text が例外にならないことの確認
-                except (ValueError, LookupError, TypeError, AssertionError):
-                    out.encoding = "utf-8"
-            return out
-    raise UnsafeURLError(f"too many redirects (> {max_redirects}) starting from {strip_url(url)!r}")
+
+    def build(resp: httpx.Response, current: str) -> httpx.Response:
+        body = b"".join(_capped_chunks(resp, limit, current))
+        kept = [(k, v) for k, v in resp.headers.multi_items() if k.lower() not in _BODY_HEADERS]
+        out = httpx.Response(resp.status_code, headers=kept, content=body, request=resp.request)
+        enc = _sniff_html_encoding(resp.headers.get("content-type", ""), body)
+        if enc:
+            out.encoding = enc
+            try:
+                out.text  # noqa: B018 - 呼び出し側の .text が例外にならないことの確認
+            except (ValueError, LookupError, TypeError, AssertionError):
+                out.encoding = "utf-8"
+        return out
+
+    return _follow_redirects(
+        url, build, headers=headers, timeout=timeout, max_redirects=max_redirects
+    )
 
 
 def safe_download(
@@ -290,28 +314,16 @@ def safe_download(
     ``httpx.HTTPStatusError`` propagate for non-2xx.
     """
     limit = get_settings().max_download_bytes if max_bytes is None else max_bytes
-    current = url
-    assert_safe_url(current)
-    for _ in range(max_redirects + 1):  # 初回リクエスト + 追跡できるリダイレクト max_redirects 回
-        with (
-            _client(timeout) as client,
-            client.stream("GET", current, headers=headers, follow_redirects=False) as resp,
-        ):
-            # 304 (If-None-Match の一致) は Location の無い通常応答。redirect 扱いにしない (#369)
-            if resp.is_redirect and resp.status_code != 304:
-                location = resp.headers.get("location")
-                if not location:
-                    raise UnsafeURLError(
-                        f"redirect with no Location header: {strip_url(current)!r}"
-                    )
-                next_url = urljoin(current, location)
-                assert_safe_url(next_url)
-                current = next_url
-                continue
-            resp.raise_for_status()
-            written = 0
-            for chunk in _capped_chunks(resp, limit, current):
-                written += len(chunk)
-                fileobj.write(chunk)
-            return written
-    raise UnsafeURLError(f"too many redirects (> {max_redirects}) starting from {strip_url(url)!r}")
+    assert_safe_url(url)
+
+    def write(resp: httpx.Response, current: str) -> int:
+        resp.raise_for_status()
+        written = 0
+        for chunk in _capped_chunks(resp, limit, current):
+            written += len(chunk)
+            fileobj.write(chunk)
+        return written
+
+    return _follow_redirects(
+        url, write, headers=headers, timeout=timeout, max_redirects=max_redirects
+    )
