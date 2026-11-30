@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from core.ingest_pipeline import IngestResult
 from ingest.design_docs import _changed_files
 from tests.conftest import override_settings
 
@@ -162,7 +163,29 @@ class TestExplicitFile:
         delete.assert_not_called()
         distill.assert_not_called()
 
-    @pytest.mark.parametrize("name", ["README.md", "notes.txt", "docs/spec/deep.md"])
+    @pytest.mark.parametrize(
+        ("name", "expected"),
+        [
+            ("docs/a.md", True),
+            ("CLAUDE.md", True),
+            ("sub/docs/a.md", True),
+            ("pkg/CLAUDE.md", True),
+            ("third_party/x/docs/a.md", False),
+            ("node_modules/p/CLAUDE.md", False),
+            ("vendor/x/AGENTS.md", False),
+            ("pkg/.venv/lib/site-packages/y/docs/a.md", False),
+        ],
+    )
+    def test_vendored_dirs_are_excluded(self, name, expected):
+        """#394: ネストは許可するが、vendor 済み依存などの配下は設計文書にしない。"""
+        from ingest.design_docs import _is_design_doc
+
+        assert _is_design_doc(Path(name)) is expected
+
+    @pytest.mark.parametrize(
+        "name",
+        ["README.md", "notes.txt", "docs/spec/deep.md", "third_party/x/docs/a.md"],
+    )
     def test_file_outside_design_patterns_is_rejected_when_given_explicitly(
         self, mocker, tmp_path, monkeypatch, name, caplog
     ):
@@ -182,7 +205,7 @@ class TestExplicitFile:
 
         failed = ingest_design_docs(file=str(target))
 
-        assert failed == 1
+        assert failed == IngestResult(files_failed=1)
         mock_upsert.assert_not_called()
         distill.assert_not_called()
         assert "not a target of the" in caplog.text
@@ -203,7 +226,7 @@ class TestExplicitFile:
         mock_upsert = mocker.patch("core.qdrant.upsert")
         mocker.patch("ingest.design_docs.distill_design_doc", return_value="distilled")
 
-        assert ingest_design_docs(file=str(target)) == 0
+        assert ingest_design_docs(file=str(target)) == IngestResult()
 
         mock_upsert.assert_called_once()
         assert mock_upsert.call_args.args[0] == "design"

@@ -1,6 +1,7 @@
 """Tests for core/url_guard.py"""
 
 import io
+import ipaddress
 import socket
 from pathlib import Path
 
@@ -667,6 +668,55 @@ class TestSafeGetBodyLimit:
         assert len(safe_get("https://example.com/a", max_bytes=100).content) == 50
 
 
+class TestNotModified:
+    """#369: 304 は Location を持たない。redirect 扱いにせず、そのまま返す (sync の ETag 一致)。"""
+
+    @pytest.fixture(autouse=True)
+    def _isolated(self, mocker):
+        with respx.mock:
+            real = socket.getaddrinfo
+
+            def fake(host, *a, **kw):
+                try:
+                    return real(host, *a, **kw) if ipaddress.ip_address(host) else []
+                except ValueError:
+                    return [(socket.AF_INET, None, None, None, ("93.184.216.34", 0))]
+
+            mocker.patch("socket.getaddrinfo", side_effect=fake)
+            yield
+
+    def test_safe_get_returns_304_as_is(self):
+        route = respx.get("https://example.com/doc").mock(return_value=httpx.Response(304))
+        resp = safe_get("https://example.com/doc", headers={"If-None-Match": '"x"'})
+        assert resp.status_code == 304
+        assert route.call_count == 1
+        assert route.calls.last.request.headers["if-none-match"] == '"x"'
+
+    def test_safe_download_does_not_treat_304_as_a_redirect(self):
+        # safe_download は非 2xx を HTTPStatusError にする。304 は redirect 例外ではなくそちらへ行く。
+        respx.get("https://example.com/doc").mock(return_value=httpx.Response(304))
+        with pytest.raises(httpx.HTTPStatusError) as ei:
+            safe_download("https://example.com/doc", io.BytesIO(), headers={"If-None-Match": '"x"'})
+        assert ei.value.response.status_code == 304
+
+    @pytest.mark.parametrize("status", [301, 302, 307, 308])
+    def test_redirects_with_location_are_still_followed(self, status):
+        respx.get("https://example.com/old").mock(
+            return_value=httpx.Response(status, headers={"location": "/new"})
+        )
+        respx.get("https://example.com/new").mock(return_value=httpx.Response(200, content=b"ok"))
+        assert safe_get("https://example.com/old").content == b"ok"
+        buf = io.BytesIO()
+        assert safe_download("https://example.com/old", buf) == 2 and buf.getvalue() == b"ok"
+
+    def test_a_redirect_with_location_is_still_revalidated(self):
+        respx.get("https://example.com/evil").mock(
+            return_value=httpx.Response(302, headers={"location": "https://192.168.1.1/x"})
+        )
+        with pytest.raises(UnsafeURLError, match="blocked"):
+            safe_get("https://example.com/evil")
+
+
 def _addr(ip):
     family = socket.AF_INET6 if ":" in ip else socket.AF_INET
     return (family, socket.SOCK_STREAM, 6, "", (ip, 443))
@@ -781,6 +831,49 @@ def test_strip_url_drops_query_and_fragment():
     assert strip_url("https://a.example/p/x.pdf?sig=SECRET&x=1#frag") == "https://a.example/p/x.pdf"
     assert strip_url("https://a.example:8443/p") == "https://a.example:8443/p"
     assert strip_url("https://a.example") == "https://a.example"
+
+
+@pytest.mark.parametrize(
+    ("url", "expected"),
+    [
+        ("https://user:pass@a.example/p", "https://a.example/p"),
+        ("https://user:pass@a.example:8443/p?t=S#f", "https://a.example:8443/p"),
+        ("https://user@a.example/p", "https://a.example/p"),  # パスワード無し
+        ("https://:pass@a.example/p", "https://a.example/p"),  # ユーザー名が空
+        ("https://U:P@A.Example/p", "https://A.Example/p"),  # 大文字ホストは保つ
+        ("https://u:p@[::1]:8443/p", "https://[::1]:8443/p"),  # IPv6 のブラケット・ポート
+        ("https://a%40b:p%40ss@a.example/p", "https://a.example/p"),  # %40 を含む userinfo
+        ("https://u:p@a@b.example/p", "https://b.example/p"),  # userinfo 内の生の @ は最後で分割
+        (
+            "https://a.example/p@x?e=u@v#f@g",
+            "https://a.example/p@x",
+        ),  # path の @ は userinfo でない
+        ("https://a.example/p%40x", "https://a.example/p%40x"),
+        ("https:///p", "https:///p"),  # ホストが空
+        ("https://u:p@/p", "https:///p"),  # userinfo だけでホストが空
+    ],
+)
+def test_strip_url_drops_userinfo(url, expected):
+    from core.url_guard import strip_url
+
+    assert strip_url(url) == expected
+
+
+def test_unsafe_url_error_does_not_leak_userinfo():
+    with pytest.raises(UnsafeURLError) as ei:
+        assert_safe_url("http://user:SECRETPW@a.example/p")
+    assert "SECRETPW" not in str(ei.value) and "user" not in str(ei.value)
+
+
+def test_describe_http_error_does_not_leak_userinfo():
+    from core.url_guard import describe_http_error
+
+    url = "https://user:SECRETPW@a.example/p?t=TOKEN"
+    exc = httpx.HTTPStatusError(
+        "boom", request=httpx.Request("GET", url), response=httpx.Response(404)
+    )
+    out = describe_http_error(exc)
+    assert "SECRETPW" not in out and "TOKEN" not in out and "a.example/p" in out
 
 
 def test_arxiv_does_not_import_ingest_pdf():

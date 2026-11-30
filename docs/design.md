@@ -53,7 +53,7 @@ The flow differs per source:
 | Source | Fetch | Chunk | Distil | Write |
 |--------|-------|-------|--------|-------|
 | `external` (`sync`) | HTTPS via `safe_get` (optionally through the Jina reader when `render: true`), ETag / `If-None-Match`, HTML to markdown | `chunk_markdown`, sections capped at 300 tokens | none: raw chunks are embedded (public documents) | `replace_points` keyed on `source_url` |
-| `design`, `notes` | local `.md` files: the FILE argument, or files changed in the last commit | `chunk_markdown` | per chunk, local LLM only; a failed chunk is skipped | `replace_points` keyed on `file_path`; ids of failed chunks are kept (`keep_extra_ids`) |
+| `design`, `notes` | local `.md` files: the FILE argument, or files changed in the last commit (`design` skips anything under `node_modules`, `vendor`, `third_party`, `.venv`, `venv`, `site-packages` or `.git`) | `chunk_markdown` | per chunk, local LLM only; a failed chunk is skipped | `replace_points` keyed on `file_path`; ids of failed chunks are kept (`keep_extra_ids`) |
 | `arxiv` | arXiv API (+ first part of the PDF), or a blog page | none: one point per paper/page | whole abstract/body in one call (local, then Anthropic) | plain `upsert` (point id derived from the arxiv id or URL) |
 | `pdf` | local file or HTTPS URL | `chunk_text` | per chunk, local LLM; Anthropic fallback only for URLs or with `--allow-cloud`; a `DistillError` is not caught per chunk | `replace_points` keyed on `doc_id` |
 
@@ -67,6 +67,8 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
 - Qdrant (vectors, size 768, cosine; `ingested_at` datetime index created with the collection).
 - An HTTP embedding service (`EMBED_URL`, optional `EMBED_FALLBACK_URL`) that serves
   multilingual-e5-base style vectors and applies the `passage:` / `query:` prefix from the request `mode`.
+  A 200 response is validated (JSON, `vectors` list, one 768-dim vector per text); a malformed one
+  raises `EmbeddingError`, is not retried, and moves on to the fallback URL.
 - A local llama-server (OpenAI-compatible `/v1/chat/completions`) for distillation.
 - Anthropic API (optional, `ANTHROPIC_API_KEY`) as distillation fallback for public sources.
 - Jina reader (`https://r.jina.ai/`) for JavaScript-rendered external sources marked `render: true`.
@@ -95,7 +97,12 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
 - **Document identity.** `core/doc_key.py` keys documents as `<repo>/<path-in-repo>` (repo = main
   working tree name, so worktrees agree) so two repos' `CLAUDE.md` do not collide and hook runs
   (relative paths) match manual runs (absolute paths). `scripts/migrate_doc_keys.py` cleans points
-  written before this scheme.
+  written before this scheme. Known limitation: the key uses only the repo's directory name, so two
+  different repos whose directories have the same name (e.g. `~/a/forge` and `~/b/forge`) produce
+  the same keys and overwrite each other's points. Workaround: give such repos different directory
+  names. Adding a remote URL or root identifier to the key would change every existing key
+  (re-ingest plus orphaned points), so it needs a migration and is not done yet. A symlink (including
+  a dangling one) is removed by its own, unresolved key (`lexical_doc_key`), never its target's.
 - **URL checks.** `core/url_guard.py` allows only `https` and only hosts whose every resolved
   address is globally routable (private, loopback, link-local, CGNAT, multicast, reserved, Teredo
   and NAT64 are refused). `safe_get` / `safe_download` re-check every redirect hop (max 5), connect
@@ -107,7 +114,8 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
   token once leaked this way); `.env` is parsed, never `source`d, by the hook scripts.
 - **Embedding limits.** The e5 model has a 512-token window, so chunk sizes are capped (300 tokens
   for external docs) and embeddings are sent in batches (`EMBED_BATCH`).
-- **Exit codes.** `design` / `notes` exit 1 on any failure so callers can notice; the git hooks
+- **Exit codes.** `design` / `notes` exit 1 when a file failed and `sync` exits 1 when a source failed, so
+  callers (cron, CI) can notice; chunks skipped because distillation failed only warn. The git hooks
   deliberately ignore it (`|| true`). See [spec/cli.md](spec/cli.md).
 
 ---
@@ -132,6 +140,7 @@ doc-ingest は、外部 API ドキュメント・自前の設計ドキュメン�
 上の mermaid 図のとおり、取得 → チャンク → 蒸留 → 埋め込み → Qdrant への upsert / 置換 の順に流れます。ソースごとの違いは上の表を参照してください。要点は次のとおりです。
 
 - `external`(sync)は蒸留せず生チャンクを埋め込む(公開ドキュメントのため)。
+- `design` はパスのどこかに `node_modules` / `vendor` / `third_party` / `.venv` / `venv` / `site-packages` / `.git` があるファイルを対象外にする(`--file` 指定でも拒否。サブモジュールは判定しない)。
 - `design` / `notes` はチャンクごとにローカル LLM のみで要約し、失敗したチャンクは埋め込まず、旧 point も消さない(`keep_extra_ids`)。
 - `arxiv` はチャンク分割せず 1 件 1 point を upsert する。
 - `pdf` は `chunk_text` で分割し、`doc_id` 単位で置換する。
@@ -147,7 +156,7 @@ Qdrant、HTTP 埋め込みサービス(`EMBED_URL`、任意で `EMBED_FALLBACK_U
 - **要約に失敗した生テキストを埋め込まない**: 失敗したチャンクはスキップ(`DistillError`)。ただし `external` は設計上、公開ドキュメントの生チャンクをそのまま埋め込む。
 - **取り込んだ文書は信頼しない**: `<document>` で囲み、中の指示に従わないよう明記する(完全な防御ではない)。`trust` を point に保存し検索で表示する。
 - **パス検査**: `core/path_guard.py` は `design` / `notes` の FILE 引数を `DOC_INGEST_BASE_DIR`(既定は cwd)配下に制限する。`pdf` には適用されない。パイプライン内では symlink やリポ外に解決されるファイルは読まず、その point を削除する(`escapes_repo`)。
-- **文書の識別子**: `core/doc_key.py` が `<repo>/<リポ内パス>` で識別し、別リポの同名ファイルの衝突と、フック(相対)・手動(絶対)の不一致を防ぐ。
+- **文書の識別子**: `core/doc_key.py` が `<repo>/<リポ内パス>` で識別し、別リポの同名ファイルの衝突と、フック(相対)・手動(絶対)の不一致を防ぐ。既知の制約: key はリポのディレクトリ名しか使わないため、ディレクトリ名が同じ別リポ(例: `~/a/forge` と `~/b/forge`)は key が衝突し、互いの point を上書きする。回避策はリポのディレクトリ名を変えること。key にリモート URL やルートの識別子を足すと既存の全 key が変わる(再取り込みと旧 point の孤立)ため、移行手順とあわせて別途対応する。symlink(リンク切れを含む)は、リンク先ではなく symlink 自身の解決前の key で point を削除する(`lexical_doc_key`)。
 - **URL 検査**: `core/url_guard.py` は https のみ、解決された全アドレスが公開アドレスの場合だけ許可。リダイレクトごとに再検査し、接続時に検証した IP にだけ接続(DNS rebinding 対策)、プロキシ環境変数は無視、本文サイズに上限を設ける。
 - **上限と秘匿**: `MAX_CHUNKS_PER_DOC` `MAX_LOCAL_BYTES` `MAX_DOWNLOAD_BYTES` で入力による負荷を制限。例外メッセージ中の URL は `core/redact.py` で除去。フックは `.env` を `source` せず解析する。
-- **終了コード**: `design` / `notes` は失敗があれば 1。git フックは `|| true` で無視する。
+- **終了コード**: `design` / `notes` は失敗ファイルがあれば 1、`sync` は失敗ソースがあれば 1(蒸留スキップのチャンクは警告のみ)。git フックは `|| true` で無視する。

@@ -65,7 +65,7 @@ doc-ingest pdf ./paper.pdf --allow-cloud  # allow Anthropic if the local LLM fai
 doc-ingest pdf https://example.com/paper.pdf  # URL sources are treated as public (Anthropic fallback allowed)
 ```
 
-`design` and `notes` exit with code 1 when one or more files or chunks failed to ingest. Details: [docs/spec/cli.md](docs/spec/cli.md).
+`design` and `notes` exit with code 1 when one or more files failed to ingest (chunks skipped because distillation failed only warn). `sync` exits with code 1 when one or more sources failed. Details: [docs/spec/cli.md](docs/spec/cli.md).
 
 ### Git Hook
 
@@ -86,6 +86,11 @@ bash scripts/install-hooks.sh --uninstall
 ```
 
 Design docs (CLAUDE.md, ADR, docs/) are auto-ingested on every commit.
+
+The hook points at the checkout that ran the installer (override with `DOC_INGEST_DIR`). It never
+fails a commit, but if `doc-ingest` cannot start or exits non-zero it appends the time, repo, exit
+code and last 5 stderr lines to `${XDG_STATE_HOME:-~/.local/state}/doc-ingest/post-commit.log`.
+Hooks installed before this change keep the old fixed path: run `--uninstall`, then install again.
 
 For an Obsidian vault (default `~/notes`), `--notes` installs a post-commit hook that runs the
 `notes` command instead, so curated notes flow into the `notes` collection. It uses the same
@@ -189,7 +194,7 @@ doc-ingest pdf ./paper.pdf --allow-cloud  # ローカル LLM が失敗したと�
 doc-ingest pdf https://example.com/paper.pdf  # URL は公開ソース扱い（Anthropic へのフォールバックあり）
 ```
 
-`design` と `notes` は、取り込みに失敗したファイルやチャンクが 1 件以上あると終了コード 1 になります。詳細は [docs/spec/cli.md](docs/spec/cli.md)。
+`design` と `notes` は、取り込みに失敗したファイルが 1 件以上あると終了コード 1 になります（蒸留に失敗したチャンクのスキップは警告のみ）。`sync` は失敗したソースが 1 件以上あると終了コード 1 になります。詳細は [docs/spec/cli.md](docs/spec/cli.md)。
 
 ### Git フック
 
@@ -210,6 +215,8 @@ bash scripts/install-hooks.sh --uninstall
 ```
 
 コミットのたびに設計ドキュメント（CLAUDE.md / ADR / docs/）が自動取り込みされます。
+
+フックはインストーラを実行したチェックアウトを指します（`DOC_INGEST_DIR` で上書き可）。コミットは失敗させませんが、`doc-ingest` が起動できない／非 0 で終了した場合は、時刻・リポ・終了コード・stderr 末尾 5 行を `${XDG_STATE_HOME:-~/.local/state}/doc-ingest/post-commit.log` に追記します。この変更より前に入れたフックは旧い固定パスのままなので、`--uninstall` のあと再インストールしてください。
 
 Obsidian ノート（既定 `~/notes`）には `--notes` で、`notes` コマンドを実行する post-commit フックを入れます。キュレーションされたノートが `notes` コレクションに自動登録されます。`.env` の読み込みは design 用と同じ安全な方式（`KEY=VALUE` の行だけを文字列として読み、`source` しない）で、design 用と同じ `post-commit` ファイルに共存できます。
 

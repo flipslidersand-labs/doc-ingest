@@ -20,9 +20,14 @@ _NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1:
 
 
 def strip_url(url: str) -> str:
-    """Drop query and fragment (signed-URL tokens) before logging or storing a URL."""
+    """Drop userinfo, query and fragment (credentials, signed-URL tokens) before logging or storing.
+
+    For display only: never fetch or key on the result, the original URL carries the credentials.
+    The host part is kept as written (case, IPv6 brackets, port); only what precedes the last
+    ``@`` of the netloc is removed.
+    """
     u = urlsplit(url)
-    return urlunsplit((u.scheme, u.netloc, u.path, "", ""))
+    return urlunsplit((u.scheme, u.netloc.rpartition("@")[2], u.path, "", ""))
 
 
 def describe_http_error(exc: httpx.HTTPStatusError) -> str:
@@ -199,7 +204,7 @@ def _sniff_html_encoding(content_type: str, body: bytes) -> str | None:
     charset=...">`` in the first bytes. An unknown charset name falls back to UTF-8.
     """
     ctype = content_type.lower()
-    if "charset=" in ctype or not ("html" in ctype):
+    if "charset=" in ctype or "html" not in ctype:
         return None
     for bom, name in _BOMS:
         if body.startswith(bom):
@@ -241,7 +246,8 @@ def safe_get(
             _client(timeout) as client,
             client.stream("GET", current, headers=headers, follow_redirects=False) as resp,
         ):
-            if resp.is_redirect:
+            # 304 (If-None-Match の一致) は Location の無い通常応答。redirect 扱いにしない (#369)
+            if resp.is_redirect and resp.status_code != 304:
                 location = resp.headers.get("location")
                 if not location:
                     raise UnsafeURLError(
@@ -291,7 +297,8 @@ def safe_download(
             _client(timeout) as client,
             client.stream("GET", current, headers=headers, follow_redirects=False) as resp,
         ):
-            if resp.is_redirect:
+            # 304 (If-None-Match の一致) は Location の無い通常応答。redirect 扱いにしない (#369)
+            if resp.is_redirect and resp.status_code != 304:
                 location = resp.headers.get("location")
                 if not location:
                     raise UnsafeURLError(
