@@ -197,6 +197,40 @@ class TestHardSplitKeepsWholeCharacters:
         assert "�" not in joined
 
 
+class TestSpecialTokenStringsInText:
+    """#395: 本文に <|endoftext|> 等があっても tiktoken の ValueError で失敗しない。"""
+
+    SPECIALS: ClassVar[list[str]] = ["<|endoftext|>", "<|im_start|>", "<|fim_prefix|>"]
+
+    @pytest.mark.parametrize("special", SPECIALS)
+    def test_count_tokens_accepts_special_token_strings(self, special):
+        assert _count_tokens(f"a {special} b") > 0
+
+    @pytest.mark.parametrize("special", SPECIALS)
+    def test_chunk_markdown_keeps_the_special_token_string(self, special):
+        chunks = chunk_markdown("## A\n" + "word " * 30 + f" {special} end")
+        assert special in "".join(c["text"] for c in chunks)
+
+    @pytest.mark.parametrize("special", SPECIALS)
+    def test_chunk_text_keeps_the_special_token_string(self, special):
+        chunks = chunk_text("word " * 30 + f" {special} end")
+        assert special in "".join(c["text"] for c in chunks)
+
+    @pytest.mark.parametrize("special", SPECIALS)
+    @pytest.mark.parametrize("max_tokens", [3, 20])
+    def test_hard_split_tokens_roundtrips(self, special, max_tokens):
+        from core.chunker import _hard_split_tokens
+
+        text = f"word word {special} word {special}{special} end"
+        assert "".join(_hard_split_tokens(text, max_tokens)) == text
+
+    def test_oversized_paragraph_with_special_tokens_is_split_and_intact(self):
+        text = ("word <|endoftext|> " * 300).strip()
+        pieces = _split_by_tokens(text, 50)
+        assert len(pieces) > 1
+        assert "".join(pieces).count("<|endoftext|>") == text.count("<|endoftext|>")
+
+
 class TestCapChunks:
     """1 文書のチャンク数に上限をかける (#224)。"""
 
