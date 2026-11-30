@@ -89,7 +89,8 @@ def main(verbose: bool):
 def arxiv(url: str, tags: str):
     """Ingest an arxiv paper or tech blog post."""
     try:
-        assert_safe_url(url)
+        with _runtime_failures():  # 名前解決の失敗 (ResolveError) は終了コード 1 の 1 行 (#420)
+            assert_safe_url(url)
     except UnsafeURLError as exc:
         raise click.BadParameter(str(exc), param_hint="'URL'") from exc
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]

@@ -70,8 +70,19 @@ class UnsafeURLError(ValueError):
     pass
 
 
+class ResolveError(httpx.ConnectError):
+    """Name resolution failed (``getaddrinfo`` raised ``gaierror``).
+
+    Deliberately not an ``UnsafeURLError``: a DNS failure says nothing about whether the URL is
+    safe and is often transient. As an ``httpx.RequestError`` it is retried like any other
+    network error and handled by the CLI's ``RequestError`` branch (#420).
+    """
+
+
 def _safe_addresses(hostname: str, port: int | None = None) -> list[str]:
     """Resolve *hostname* and return its addresses, raising UnsafeURLError if any is blocked.
+
+    Raises ResolveError (not UnsafeURLError) when the name cannot be resolved.
 
     Every address must be public: a name with one public and one private record is refused,
     since the connection could be made to either.
@@ -79,7 +90,7 @@ def _safe_addresses(hostname: str, port: int | None = None) -> list[str]:
     try:
         infos = socket.getaddrinfo(hostname, port, type=socket.SOCK_STREAM)
     except socket.gaierror as exc:
-        raise UnsafeURLError(f"Cannot resolve {hostname!r}: {exc}") from exc
+        raise ResolveError(f"Cannot resolve {hostname!r}: {exc}") from exc
     addresses: list[str] = []
     for *_, sockaddr in infos:
         ip = ipaddress.ip_address(sockaddr[0])
@@ -103,6 +114,8 @@ def assert_safe_url(url: str) -> None:
         _safe_addresses(hostname)
     except UnsafeURLError as exc:
         raise UnsafeURLError(f"{exc}: {strip_url(url)!r}") from exc
+    except ResolveError as exc:
+        raise ResolveError(f"{exc}: {strip_url(url)!r}") from exc
 
 
 class _PinnedBackend(httpcore.SyncBackend):

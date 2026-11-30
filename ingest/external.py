@@ -19,7 +19,7 @@ from core.qdrant import replace_points
 from core.redact import redact_urls
 from core.retry import with_retry
 from core.schema import Collection
-from core.url_guard import UnsafeURLError, assert_safe_url, safe_get, strip_url
+from core.url_guard import ResolveError, UnsafeURLError, assert_safe_url, safe_get, strip_url
 
 _log = logging.getLogger(__name__)
 
@@ -122,6 +122,8 @@ def _fetch_with_retry(url: str, headers: dict) -> httpx.Response | None:
         )
     except UnsafeURLError as e:
         _log.warning("blocked %s: %s", shown, redact_urls(e))
+    except ResolveError as e:  # httpx.RequestError の子なので先に拾う (#420)
+        _log.warning("resolve failed %s: %s", shown, redact_urls(e))
     except (_ServerError, httpx.RequestError):
         pass  # gave up — the caller logs the failure
     return None
@@ -157,9 +159,20 @@ def _fetch_source(source: dict, force: bool, now: str) -> FetchResult:
     # 落とした形 (署名・トークンが検索結果やログに残らないように) (#359)
     shown = strip_url(url)
     try:
-        assert_safe_url(url)
+        # 名前解決の失敗 (ResolveError) は一時的かもしれないのでリトライする。安全上の拒否は即失敗 (#420)
+        with_retry(
+            lambda: assert_safe_url(url),
+            retries=MAX_RETRIES,
+            is_retryable=lambda e: isinstance(e, ResolveError),
+            on_retry=lambda n, e: _log.debug(
+                "retry %d/%d %s → %s", n + 1, MAX_RETRIES, shown, redact_urls(e)
+            ),
+        )
     except UnsafeURLError as exc:
         _log.warning("blocked unsafe URL: %s", redact_urls(exc))
+        return FetchResult.failed(url, source)
+    except ResolveError as exc:
+        _log.warning("resolve failed %s: %s", shown, redact_urls(exc))
         return FetchResult.failed(url, source)
     stored_etag = source.get("last_etag", "")
     headers: dict[str, str] = {}

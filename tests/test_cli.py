@@ -218,6 +218,32 @@ class TestArxivValidation:
         assert "blocked" in result.output
 
 
+class TestResolveFailure:
+    """#420: 名前解決の失敗は usage エラーではなく、traceback なしの 1 行 + 終了コード 1。"""
+
+    def test_arxiv_resolve_failure_exits_1_without_traceback(self, mocker):
+        from core.url_guard import ResolveError
+
+        mocker.patch("cli.assert_safe_url", side_effect=ResolveError("Cannot resolve 'x.example'"))
+        mock_ingest = mocker.patch("cli.ingest_arxiv")
+        result = CliRunner().invoke(main, ["arxiv", "https://x.example/p"])
+        assert result.exit_code == 1
+        assert "Cannot resolve" in result.output
+        assert "Traceback" not in result.output
+        mock_ingest.assert_not_called()
+
+    def test_pdf_resolve_failure_exits_1_without_traceback(self, mocker, tmp_path):
+        from core.url_guard import ResolveError
+
+        mocker.patch(
+            "ingest.pdf.ingest_pdf", side_effect=ResolveError("Cannot resolve 'x.example'")
+        )
+        result = CliRunner().invoke(main, ["pdf", "https://x.example/a.pdf"])
+        assert result.exit_code == 1
+        assert "Cannot resolve" in result.output
+        assert "Traceback" not in result.output
+
+
 class TestSearchLimitValidation:
     def test_search_limit_zero_rejected(self, mocker):
         mocker.patch("core.qdrant.search", return_value=[])
