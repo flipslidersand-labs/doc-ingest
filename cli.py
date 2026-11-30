@@ -97,7 +97,7 @@ def arxiv(url: str, tags: str):
         with _runtime_failures():
             ingest_arxiv(url, tags=tag_list)
     except ValueError as exc:  # 不正な arXiv ID・論文が見つからない・本文を抽出できない
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(_clean(redact_urls(exc))) from exc
     except httpx.HTTPStatusError as exc:  # str(exc) は query 付きの URL を含むので伏せて出す
         raise click.ClickException(describe_http_error(exc)) from exc
 
@@ -228,7 +228,7 @@ def pdf(path: str, tags: str, allow_cloud: bool):
     except FileNotFoundError:
         raise click.ClickException(f"ファイルが見つかりません: {path}")
     except UnsafeURLError as e:
-        raise click.ClickException(f"取り込めない URL です: {e}")
+        raise click.ClickException(f"取り込めない URL です: {_clean(redact_urls(e))}")
     except httpx.HTTPStatusError as e:  # str(e) は query 付きの URL を含むので伏せて出す
         raise click.ClickException(f"取得に失敗しました: {describe_http_error(e)}") from e
 
