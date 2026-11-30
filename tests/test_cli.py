@@ -232,6 +232,27 @@ class TestArxivCommand:
         assert "本文を抽出できませんでした" in result.output
         assert "Traceback" not in result.output
 
+    def test_arxiv_value_error_hides_url_query_and_control_chars(self, mocker):
+        mocker.patch("cli.assert_safe_url")
+        mocker.patch(
+            "cli.ingest_arxiv",
+            side_effect=ValueError("bad https://example.com/p?sig=SECRET \x1b[31mred"),
+        )
+        result = CliRunner().invoke(main, ["arxiv", "https://example.com/blog"])
+        assert result.exit_code != 0
+        assert "SECRET" not in result.output
+        assert "\x1b" not in result.output
+
+    def test_pdf_unsafe_url_error_hides_url_query(self, mocker, tmp_path):
+        mocker.patch(
+            "ingest.pdf.ingest_pdf",
+            side_effect=UnsafeURLError("blocked https://example.com/a.pdf?sig=SECRET \x1b[31m"),
+        )
+        result = CliRunner().invoke(main, ["pdf", "https://example.com/a.pdf?sig=SECRET"])
+        assert result.exit_code != 0
+        assert "SECRET" not in result.output
+        assert "\x1b" not in result.output
+
     def test_arxiv_tags_parsed(self, mocker):
         mocker.patch("cli.assert_safe_url")
         mock_ingest = mocker.patch("cli.ingest_arxiv")
@@ -268,6 +289,32 @@ class TestArxivValidation:
         result = CliRunner().invoke(main, ["arxiv", "https://internal.example/paper"])
         assert result.exit_code != 0
         assert "blocked" in result.output
+
+
+class TestResolveFailure:
+    """#420: 名前解決の失敗は usage エラーではなく、traceback なしの 1 行 + 終了コード 1。"""
+
+    def test_arxiv_resolve_failure_exits_1_without_traceback(self, mocker):
+        from core.url_guard import ResolveError
+
+        mocker.patch("cli.assert_safe_url", side_effect=ResolveError("Cannot resolve 'x.example'"))
+        mock_ingest = mocker.patch("cli.ingest_arxiv")
+        result = CliRunner().invoke(main, ["arxiv", "https://x.example/p"])
+        assert result.exit_code == 1
+        assert "Cannot resolve" in result.output
+        assert "Traceback" not in result.output
+        mock_ingest.assert_not_called()
+
+    def test_pdf_resolve_failure_exits_1_without_traceback(self, mocker, tmp_path):
+        from core.url_guard import ResolveError
+
+        mocker.patch(
+            "ingest.pdf.ingest_pdf", side_effect=ResolveError("Cannot resolve 'x.example'")
+        )
+        result = CliRunner().invoke(main, ["pdf", "https://x.example/a.pdf"])
+        assert result.exit_code == 1
+        assert "Cannot resolve" in result.output
+        assert "Traceback" not in result.output
 
 
 class TestSearchLimitValidation:

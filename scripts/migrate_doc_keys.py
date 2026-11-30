@@ -38,6 +38,9 @@ def _unmigrated() -> Filter:
 def migrate(client, collections, apply: bool, out=print) -> int:
     total = 0
     for name in collections:
+        if not client.collection_exists(name):
+            out(f"[{name}] コレクションが無いためスキップ (0 件)")
+            continue
         flt = _unmigrated()
         n = client.count(collection_name=name, count_filter=flt, exact=True).count
         points, _ = client.scroll(

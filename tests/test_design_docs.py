@@ -65,6 +65,41 @@ class TestChangedFiles:
         git_changed([])
         assert _changed_files() == []
 
+    @pytest.fixture
+    def in_tmp_repo(self, mocker, tmp_path, monkeypatch):
+        monkeypatch.chdir(tmp_path)
+        mocker.patch("core.ingest_pipeline.resolve_from_cwd", side_effect=lambda ps: list(ps))
+        return tmp_path
+
+    def test_deleted_file_under_excluded_dir_is_kept_for_removal(self, git_changed, in_tmp_repo):
+        """#428: 除外配下でも、削除された設計 doc は point を消すために通す。"""
+        git_changed(["vendor/x/docs/a.md", "node_modules/p/CLAUDE.md"])
+        assert _changed_files() == [Path("vendor/x/docs/a.md"), Path("node_modules/p/CLAUDE.md")]
+
+    def test_existing_file_under_excluded_dir_is_still_skipped(self, git_changed, in_tmp_repo):
+        (in_tmp_repo / "vendor/x/docs").mkdir(parents=True)
+        (in_tmp_repo / "vendor/x/docs/a.md").write_text("# a")
+        git_changed(["vendor/x/docs/a.md"])
+        assert _changed_files() == []
+
+    def test_deleted_non_design_file_under_excluded_dir_is_dropped(self, git_changed, in_tmp_repo):
+        git_changed(["vendor/x/README.md", "vendor/x/main.go", "vendor/x/docs/sub/a.md"])
+        assert _changed_files() == []
+
+    def test_deleting_excluded_design_doc_removes_its_points(
+        self, mocker, git_changed, in_tmp_repo
+    ):
+        git_changed(["vendor/x/docs/a.md"])
+        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
+        replace = mocker.patch("core.ingest_pipeline.replace_points")
+        from ingest.design_docs import ingest_design_docs
+
+        ingest_design_docs()
+        assert replace.call_count == 1
+        args = replace.call_args.args
+        assert args[1] == "file_path" and args[3] == []
+        assert args[2].endswith("vendor/x/docs/a.md")
+
 
 class TestIngestDesignDocs:
     def test_no_files_logs_message(self, mocker, caplog):

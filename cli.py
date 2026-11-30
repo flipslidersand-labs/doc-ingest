@@ -89,7 +89,8 @@ def main(verbose: bool):
 def arxiv(url: str, tags: str):
     """Ingest an arxiv paper or tech blog post."""
     try:
-        assert_safe_url(url)
+        with _runtime_failures():  # 名前解決の失敗 (ResolveError) は終了コード 1 の 1 行 (#420)
+            assert_safe_url(url)
     except UnsafeURLError as exc:
         raise click.BadParameter(str(exc), param_hint="'URL'") from exc
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]
@@ -97,7 +98,7 @@ def arxiv(url: str, tags: str):
         with _runtime_failures():
             ingest_arxiv(url, tags=tag_list)
     except ValueError as exc:  # 不正な arXiv ID・論文が見つからない・本文を抽出できない
-        raise click.ClickException(str(exc)) from exc
+        raise click.ClickException(_clean(redact_urls(exc))) from exc
     except httpx.HTTPStatusError as exc:  # str(exc) は query 付きの URL を含むので伏せて出す
         raise click.ClickException(describe_http_error(exc)) from exc
 
@@ -228,7 +229,7 @@ def pdf(path: str, tags: str, allow_cloud: bool):
     except FileNotFoundError:
         raise click.ClickException(f"ファイルが見つかりません: {path}")
     except UnsafeURLError as e:
-        raise click.ClickException(f"取り込めない URL です: {e}")
+        raise click.ClickException(f"取り込めない URL です: {_clean(redact_urls(e))}")
     except PermissionError as e:  # base 外のパス
         raise click.ClickException(f"読み込みが許可されていません: {redact_urls(e)}") from e
     except ValueError as e:  # 不正 URL (urlsplit) など。URL の query は伏せる
