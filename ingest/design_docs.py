@@ -10,7 +10,15 @@ COLLECTION = Collection.DESIGN.value
 DESIGN_PATTERNS = ("CLAUDE.md", "AGENTS.md", "docs/*.md", "adr/*.md", "ADR/*.md")
 
 
+# Path.match は右端一致でネストも拾う(意図した仕様)。vendor 済み依存の配下は除く (#394)
+EXCLUDED_DIRS = frozenset(
+    {"node_modules", "vendor", "third_party", ".venv", "venv", "site-packages", ".git"}
+)
+
+
 def _is_design_doc(p: Path) -> bool:
+    if EXCLUDED_DIRS.intersection(p.parts[:-1]):
+        return False
     return p.suffix == ".md" and any(p.match(pat) for pat in DESIGN_PATTERNS)
 
 

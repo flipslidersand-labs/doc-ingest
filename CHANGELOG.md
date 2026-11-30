@@ -52,6 +52,7 @@ from merged pull requests titled `feat` / `fix` / `refactor` / `improve` (newest
 
 ### Fixed
 
+- design_docs: `node_modules` / `vendor` / `third_party` / `.venv` / `venv` / `site-packages` / `.git` 配下の `CLAUDE.md`・`docs/*.md` などを設計文書として取り込まない (#394)
 - 取り込み失敗時に非ゼロ終了する (#332) ([#336](https://github.com/flipslidersand-labs/doc-ingest/pull/336))
 - ingest: isolate exceptions per file and report failure count ([#331](https://github.com/flipslidersand-labs/doc-ingest/pull/331))
 - scripts: .env クォート除去と commit-wrapper の -z 対応 ([#330](https://github.com/flipslidersand-labs/doc-ingest/pull/330))

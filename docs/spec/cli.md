@@ -33,7 +33,9 @@ Ingest an arxiv paper or a tech blog post into the `research` collection.
 ### `design [FILE]`
 
 Ingest design docs (`CLAUDE.md`, `AGENTS.md`, `docs/*.md`, `adr/*.md`, `ADR/*.md`) into the
-`design` collection. Distillation is local-LLM only.
+`design` collection. Distillation is local-LLM only. Files under a directory named
+`node_modules`, `vendor`, `third_party`, `.venv`, `venv`, `site-packages` or `.git` are never
+design docs (also rejected when given as FILE).
 
 | Argument | Default | Description |
 |----------|---------|-------------|
