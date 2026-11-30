@@ -115,7 +115,16 @@ class FakeQdrant:
         recs = [SimpleNamespace(id=i, vector=v, payload=p) for i, (v, p) in page]
         return recs, (start + limit if start + limit < len(items) else None)
 
+    def collection_exists(self, name):
+        return name in self.cols
+
+    def retrieve(self, collection_name, ids, **_):
+        col = self.cols[collection_name]
+        return [SimpleNamespace(id=i) for i in ids if i in col]
+
     def upsert(self, collection_name, points):
+        if getattr(self, "fail_upsert", False):
+            raise RuntimeError("boom")
         self.writes += 1
         for p in points:
             self.cols[collection_name][p.id] = (p.vector, p.payload)
@@ -159,7 +168,7 @@ def test_dry_run_writes_nothing(tmp_path):
     before = dict(c.cols["design"])
     res = mig.migrate(c, ["design"], [r], apply=False, out=lambda *_: None)
     assert c.writes == 0 and c.cols["design"] == before
-    assert res["design"]["target"] == 1
+    assert res["design"]["target"] == 1 and res["design"]["migrated"] == 1
 
 
 def test_name_with_two_root_shas_is_reported_not_touched(tmp_path):
@@ -185,9 +194,65 @@ def test_unknown_repo_and_unrecoverable_index_are_left_alone(tmp_path):
     before = dict(c.cols["design"])
     res = mig.migrate(c, ["design"], [r], apply=True, out=lambda *_: None)
     assert c.cols["design"] == before
-    assert res["design"] == {"target": 2, "migrated": 0, "report_only": 1, "skipped": 1}
+    assert res["design"] == {
+        "target": 2,
+        "migrated": 0,
+        "old_only": 0,
+        "report_only": 1,
+        "skipped": 1,
+    }
 
 
 def test_main_requires_a_repo_path():
     with pytest.raises(SystemExit):
         mig.main([], client=FakeQdrant({}))
+
+
+def _new_id(rid, path, i):
+    return make_id(f"{rid}:proj/{path}:{i}")
+
+
+def test_upsert_failure_does_not_delete_old(tmp_path):
+    r = _repo(tmp_path, "proj")
+    c = FakeQdrant(_data(_old("proj", "a.md", 0)))
+    c.fail_upsert = True
+    before = dict(c.cols["design"])
+    with pytest.raises(RuntimeError):
+        mig.migrate(c, ["design"], [r], apply=True, out=lambda *_: None)
+    assert c.cols["design"] == before
+
+
+def test_rerun_after_stop_between_upsert_and_delete_removes_only_old(tmp_path):
+    r = _repo(tmp_path, "proj")
+    rid = repo_root_id(r)
+    old_id, (vec, payload) = _old("proj", "a.md", 0)
+    nid = _new_id(rid, "a.md", 0)
+    c = FakeQdrant(_data((old_id, (vec, payload))))
+    c.cols["design"][nid] = ([9.0], {**payload, "repo_id": rid})  # 前回 upsert 済み
+    res = mig.migrate(c, ["design"], [r], apply=True, out=lambda *_: None)
+    assert list(c.cols["design"]) == [nid] and c.cols["design"][nid][0] == [9.0]
+    assert res["design"]["old_only"] == 1 and res["design"]["migrated"] == 0
+
+
+def test_existing_new_id_is_never_overwritten_and_dry_run_reports_it(tmp_path):
+    r = _repo(tmp_path, "proj")
+    rid = repo_root_id(r)
+    old_id, (vec, payload) = _old("proj", "a.md", 0)
+    nid = _new_id(rid, "a.md", 0)
+    c = FakeQdrant(_data((old_id, (vec, payload))))
+    c.cols["design"][nid] = ([9.0], {"repo_id": rid, "newer": True})
+    lines = []
+    res = mig.migrate(c, ["design"], [r], apply=False, out=lines.append)
+    assert c.writes == 0 and res["design"]["old_only"] == 1
+    assert any("新 id 既存" in ln for ln in lines)
+    mig.migrate(c, ["design"], [r], apply=True, out=lambda *_: None)
+    assert c.cols["design"][nid] == ([9.0], {"repo_id": rid, "newer": True})
+    assert old_id not in c.cols["design"]
+
+
+def test_missing_collection_is_reported_with_zero_counts(tmp_path):
+    r = _repo(tmp_path, "proj")
+    c = FakeQdrant({"design": {}})
+    lines = []
+    res = mig.migrate(c, ["design", "notes"], [r], apply=False, out=lines.append)
+    assert res["notes"]["target"] == 0 and any("コレクション無し" in ln for ln in lines)

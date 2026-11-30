@@ -63,8 +63,21 @@ def _scroll_all(client, name):
             return out
 
 
+def _existing_ids(client, name, ids) -> set[str]:
+    found: set[str] = set()
+    for s in range(0, len(ids), BATCH):
+        recs = client.retrieve(
+            collection_name=name, ids=ids[s : s + BATCH], with_payload=False, with_vectors=False
+        )
+        found.update(str(r.id) for r in recs)
+    return found
+
+
 def migrate_collection(client, name, names, ambiguous, apply, out=print) -> dict[str, int]:
-    stats = {"target": 0, "migrated": 0, "report_only": 0, "skipped": 0}
+    stats = {"target": 0, "migrated": 0, "old_only": 0, "report_only": 0, "skipped": 0}
+    if not client.collection_exists(name):
+        out(f"[{name}] コレクション無し (0 件)")
+        return stats
     plan = []  # (old_id, new PointStruct)
     for p in _scroll_all(client, name):
         payload = dict(p.payload or {})
@@ -84,14 +97,20 @@ def migrate_collection(client, name, names, ambiguous, apply, out=print) -> dict
             payload["repo_id"] = names[repo]
             new_id = make_id(f"{names[repo]}:{fp}:{i}")
             plan.append((p.id, PointStruct(id=new_id, vector=p.vector, payload=payload)))
+    # 新 id が既にある (PR2 の ingest が先に走った / 前回が upsert 後に止まった) なら上書きしない
+    present = _existing_ids(client, name, [n.id for _, n in plan])
+    stats["old_only"] = sum(1 for _, n in plan if n.id in present)
+    stats["migrated"] = len(plan) - stats["old_only"]
     if apply:
         for s in range(0, len(plan), BATCH):
             chunk = plan[s : s + BATCH]
-            client.upsert(collection_name=name, points=[n for _, n in chunk])
+            fresh = [n for _, n in chunk if n.id not in present]
+            if fresh:
+                client.upsert(collection_name=name, points=fresh)
             client.delete(collection_name=name, points_selector=[o for o, _ in chunk])
-    stats["migrated"] = len(plan) if apply else 0
     out(
-        f"[{name}] 対象 {stats['target']} / 移行{'' if apply else '予定'} {len(plan)}"
+        f"[{name}] 対象 {stats['target']} / 移行{'' if apply else '予定'} {stats['migrated']}"
+        f" / 新 id 既存のため旧のみ削除{'' if apply else '予定'} {stats['old_only']}"
         f" / 報告のみ {stats['report_only']} / スキップ {stats['skipped']}"
     )
     return stats
