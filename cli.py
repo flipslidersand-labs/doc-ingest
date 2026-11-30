@@ -14,7 +14,7 @@ from core.embedding import EmbeddingError
 from core.ingest_pipeline import IngestResult
 from core.redact import redact_urls
 from core.schema import Collection, collection_names, payload_origin
-from core.url_guard import UnsafeURLError, assert_safe_url, describe_http_error
+from core.url_guard import UnsafeURLError, assert_safe_url, describe_http_error, strip_url
 from ingest.arxiv import ingest_arxiv
 from ingest.design_docs import ingest_design_docs
 from ingest.external import sync_external
@@ -167,7 +167,8 @@ def search(query: str, collection: str, limit: int, nugget: bool, nugget_k: int)
     """Search ingested documents by semantic similarity."""
     from core.qdrant import search as qdrant_search
 
-    results = qdrant_search(collection, query, limit=limit)
+    with _runtime_failures():
+        results = qdrant_search(collection, query, limit=limit)
     if not results:
         click.echo("No results found.")
         return
@@ -227,7 +228,9 @@ def pdf(path: str, tags: str, allow_cloud: bool):
         with _runtime_failures():
             ingest_pdf(path, tags=tag_list, allow_cloud=allow_cloud)
     except FileNotFoundError:
-        raise click.ClickException(f"ファイルが見つかりません: {path}")
+        raise click.ClickException(
+            f"ファイルが見つかりません: {strip_url(path) if '://' in path else path}"
+        )
     except UnsafeURLError as e:
         raise click.ClickException(f"取り込めない URL です: {_clean(redact_urls(e))}")
     except PermissionError as e:  # base 外のパス

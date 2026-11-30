@@ -38,7 +38,8 @@ def ingest_pdf(source: str, tags: list[str] | None = None, allow_cloud: bool = F
 
     A local file may be private, so by default it is summarised by the local LLM only and is
     never sent to Anthropic (``allow_cloud=True`` opts in). A plain URL is a public document; a URL
-    carrying a query (signed-URL token) or userinfo is treated as private, like a local file.
+    carrying a query (signed-URL token) or userinfo, or redirecting to one, is treated as private,
+    like a local file.
     """
     tags = tags or []
     now = datetime.now(UTC).isoformat()
@@ -54,7 +55,11 @@ def ingest_pdf(source: str, tags: list[str] | None = None, allow_cloud: bool = F
         source_url = strip_url(source)
         # URL は利用者入力。https 以外・内部アドレス・内部へのリダイレクトを拒否し、サイズに上限を設ける (#214)
         with tempfile.NamedTemporaryFile(suffix=".pdf", delete=True) as tmp:
-            safe_download(source, tmp)
+            hops: list[str] = []
+            safe_download(source, tmp, hops=hops)
+            # リダイレクト先が署名付き URL / userinfo 付きなら、入力 URL が素でも非公開扱い (#424)
+            if any(_has_secret_part(h) for h in hops):
+                local_only = not allow_cloud
             tmp.flush()
             text = _extract_text_from_path(Path(tmp.name))
     else:

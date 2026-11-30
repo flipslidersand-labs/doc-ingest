@@ -165,3 +165,43 @@ def test_arxiv_pdf_fetch_failure_log_has_no_query(caplog, mocker):
         assert _fetch_pdf_text("1706.03762") == ""
     assert "PDF fetch failed" in caplog.text
     assert SECRET not in caplog.text
+
+
+@respx.mock
+def test_search_embed_all_urls_fail_has_no_query_and_no_traceback(mocker, caplog):
+    """#431: EMBED_URL / fallback が全部 500 のとき、search は 1 行エラー (終了コード 1) で、
+    URL の query・userinfo も traceback も、リトライ・fallback の警告ログにも出さない。
+    EMBED_RETRIES は既定のまま (リトライ警告ログも通す)。"""
+    from core.config import get_settings
+    from tests.conftest import override_settings
+
+    mocker.patch("time.sleep")
+    primary = f"http://primary.example.com:9093/embed/batch?token={SECRET}"
+    fallback = f"http://user:{SECRET}@fallback.example.com:9092/embed/batch?token={SECRET}"
+    override_settings(embed_url=primary, embed_fallback_url=fallback)
+    assert get_settings().embed_url == primary
+    respx.post(primary.split("?")[0]).mock(return_value=httpx.Response(500))
+    respx.post(fallback.split("?")[0]).mock(return_value=httpx.Response(500))
+    mocker.patch("core.qdrant.ensure_collection")
+
+    # 実運用と同じく root は WARNING のまま (httpx 自身の INFO ログは出ない)。自パッケージだけ見る
+    with caplog.at_level(logging.DEBUG, logger="core"):
+        result = CliRunner().invoke(main, ["search", "q"])
+
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)  # 未処理の例外 (traceback) ではない
+    assert "embed retry" in caplog.text  # リトライ警告ログを通っている
+    assert SECRET not in caplog.text
+    assert SECRET not in result.output
+    assert "Traceback" not in result.output
+    assert result.output.startswith("Error: ")
+    assert len(result.output.strip().splitlines()) == 1
+
+
+@pytest.mark.parametrize("scheme", ["ftp", "HTTPS"])
+def test_pdf_not_found_message_has_no_query_for_url_like_path(scheme):
+    """#431: http で始まらない URL 風の引数は path 扱いで FileNotFoundError になる。query は伏せる。"""
+    result = CliRunner().invoke(main, ["pdf", f"{scheme}://h.example.com/a.pdf{QS}"])
+    assert result.exit_code == 1
+    assert SECRET not in result.output
+    assert "a.pdf" in result.output
