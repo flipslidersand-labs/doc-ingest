@@ -208,3 +208,78 @@ def test_git_env_vars_from_hooks_do_not_leak_into_git_calls(tmp_path, monkeypatc
     monkeypatch.setenv("GIT_DIR", str(b / ".git"))
     monkeypatch.setenv("GIT_WORK_TREE", str(b))
     assert doc_key(a / "CLAUDE.md") == DocKey("repoA", "repoA/CLAUDE.md")
+
+
+class TestLexicalDocKey:
+    """#426: symlink 自身の identity。解決後ではなく字面のパスで key を作る (#296)。"""
+
+    def test_symlink_to_another_doc_in_repo_keeps_its_own_key(self, tmp_path):
+        from core.doc_key import lexical_doc_key
+
+        repo = _repo(tmp_path, "forge", files=("docs/real.md",))
+        (repo / "link.md").symlink_to(repo / "docs" / "real.md")
+        assert lexical_doc_key(repo / "link.md") == DocKey("forge", "forge/link.md")
+        # doc_key は解決後 (= リンク先) の key になる。lexical は別の key でなければならない
+        assert doc_key(repo / "link.md").key == "forge/docs/real.md"
+
+    def test_symlink_pointing_outside_repo_keeps_lexical_key(self, tmp_path):
+        from core.doc_key import lexical_doc_key
+
+        repo = _repo(tmp_path, "forge")
+        outside = tmp_path / "secret.md"
+        outside.write_text("x")
+        (repo / "link.md").symlink_to(outside)
+        assert lexical_doc_key(repo / "link.md") == DocKey("forge", "forge/link.md")
+
+    def test_dangling_symlink_keeps_lexical_key(self, tmp_path):
+        from core.doc_key import lexical_doc_key
+
+        repo = _repo(tmp_path, "forge")
+        (repo / "dangling.md").symlink_to(tmp_path / "missing.md")
+        assert lexical_doc_key(repo / "dangling.md") == DocKey("forge", "forge/dangling.md")
+
+    def test_outside_git_repo_equals_doc_key(self, tmp_path):
+        from core.doc_key import lexical_doc_key
+
+        f = tmp_path / "loose.md"
+        f.write_text("x")
+        assert lexical_doc_key(f) == doc_key(f) == DocKey("", str(f.resolve()))
+
+    def test_repo_info_none_delegates_to_doc_key(self, tmp_path, monkeypatch):
+        import core.doc_key as mod
+
+        repo = _repo(tmp_path, "forge")
+        monkeypatch.setattr(mod, "_repo_info", lambda _d: None)
+        # doc_key も同じ _repo_info を使うので、委譲先の結果 (絶対パス fallback) と一致する
+        expected = DocKey("", str((repo / "CLAUDE.md").resolve()))
+        assert (
+            mod.lexical_doc_key(repo / "CLAUDE.md") == expected == mod.doc_key(repo / "CLAUDE.md")
+        )
+
+    def test_relative_path_matches_absolute(self, tmp_path, monkeypatch):
+        from pathlib import Path
+
+        from core.doc_key import lexical_doc_key
+
+        repo = _repo(tmp_path, "forge", files=("docs/a.md",))
+        monkeypatch.chdir(repo)
+        assert lexical_doc_key(Path("docs/a.md")) == lexical_doc_key(repo / "docs" / "a.md")
+        assert lexical_doc_key(Path("docs/a.md")).key == "forge/docs/a.md"
+
+
+class TestNearestExistingDir:
+    def test_returns_nearest_existing_ancestor(self, tmp_path):
+        from core.doc_key import _nearest_existing_dir
+
+        assert _nearest_existing_dir(tmp_path / "no" / "deep" / "x.md") == tmp_path
+
+    def test_falls_back_to_cwd_when_no_ancestor_exists(self, tmp_path, monkeypatch):
+        from pathlib import Path
+
+        from core.doc_key import _nearest_existing_dir
+
+        monkeypatch.chdir(tmp_path)
+        # 実在しない祖先だけのパスは作れない (/ は必ずある) ので、is_dir を常に偽にして再現する
+        monkeypatch.setattr(Path, "is_dir", lambda self: False)
+        assert _nearest_existing_dir(Path("/nonexistent/deep/x.md")) == Path.cwd()
+        assert Path.cwd() == tmp_path.resolve()
