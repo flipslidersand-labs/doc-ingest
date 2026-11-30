@@ -266,6 +266,55 @@ class TestIngestPdfSafety:
 
         assert all(c.kwargs["local_only"] is False for c in distill.call_args_list)
 
+    @respx.mock
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://example.com/paper.pdf?token=SECRET",
+            "https://user:pw@example.com/paper.pdf",
+            "https://user@example.com/paper.pdf",
+        ],
+    )
+    def test_signed_or_credentialed_url_is_private_so_local_only(self, mocker, url):
+        respx.get(url.split("?")[0]).mock(return_value=httpx.Response(200, content=b"%PDF-fake"))
+        self._patches(mocker)
+        distill = mocker.patch("ingest.pdf.distill_text", return_value="d")
+
+        from ingest.pdf import ingest_pdf
+
+        ingest_pdf(url)
+
+        assert distill.call_count > 0
+        assert all(c.kwargs["local_only"] is True for c in distill.call_args_list)
+
+    @respx.mock
+    def test_allow_cloud_opts_a_signed_url_into_anthropic(self, mocker):
+        respx.get("https://example.com/paper.pdf").mock(
+            return_value=httpx.Response(200, content=b"%PDF-fake")
+        )
+        self._patches(mocker)
+        distill = mocker.patch("ingest.pdf.distill_text", return_value="d")
+
+        from ingest.pdf import ingest_pdf
+
+        ingest_pdf("https://example.com/paper.pdf?token=SECRET", allow_cloud=True)
+
+        assert all(c.kwargs["local_only"] is False for c in distill.call_args_list)
+
+    @respx.mock
+    def test_fragment_only_url_stays_public(self, mocker):
+        respx.get("https://example.com/paper.pdf").mock(
+            return_value=httpx.Response(200, content=b"%PDF-fake")
+        )
+        self._patches(mocker)
+        distill = mocker.patch("ingest.pdf.distill_text", return_value="d")
+
+        from ingest.pdf import ingest_pdf
+
+        ingest_pdf("https://example.com/paper.pdf#page=3")
+
+        assert all(c.kwargs["local_only"] is False for c in distill.call_args_list)
+
 
 class TestIngestPdfUrlSafety:
     """#214: URL 入力は url_guard を通る (SSRF・リダイレクト・サイズ)。"""

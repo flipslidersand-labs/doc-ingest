@@ -4,6 +4,7 @@ import logging
 import tempfile
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from core.chunker import cap_chunks, chunk_text
 from core.config import get_settings
@@ -26,18 +27,27 @@ def _extract_text_from_path(path: Path) -> str:
     return extract_pdf_text(path)
 
 
+def _has_secret_part(url: str) -> bool:
+    """True when the URL has a query or userinfo (``strip_url`` drops both as secrets)."""
+    u = urlsplit(url)
+    return bool(u.query) or "@" in u.netloc
+
+
 def ingest_pdf(source: str, tags: list[str] | None = None, allow_cloud: bool = False) -> None:
     """Ingest a local PDF path or remote PDF URL.
 
     A local file may be private, so by default it is summarised by the local LLM only and is
-    never sent to Anthropic (``allow_cloud=True`` opts in). A URL is a public document.
+    never sent to Anthropic (``allow_cloud=True`` opts in). A plain URL is a public document; a URL
+    carrying a query (signed-URL token) or userinfo is treated as private, like a local file.
     """
     tags = tags or []
     now = datetime.now(UTC).isoformat()
     source_url = source  # 表示用 (query 除去済み)
     doc_key = source  # 識別用 (元の URL / 解決済みパス。point id の元で、query も含む)
     is_url = source.startswith("http")
-    local_only = not is_url and not allow_cloud
+    # 署名付き URL (query) や userinfo 付きは非公開資料とみなす。fragment のみなら公開扱い
+    private = not is_url or _has_secret_part(source)
+    local_only = private and not allow_cloud
 
     if is_url:
         # 署名付き URL のトークンをログ・payload・point id に残さない (query/fragment を落とす)
