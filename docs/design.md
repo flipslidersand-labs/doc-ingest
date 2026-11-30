@@ -67,6 +67,8 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
 - Qdrant (vectors, size 768, cosine; `ingested_at` datetime index created with the collection).
 - An HTTP embedding service (`EMBED_URL`, optional `EMBED_FALLBACK_URL`) that serves
   multilingual-e5-base style vectors and applies the `passage:` / `query:` prefix from the request `mode`.
+  A 200 response is validated (JSON, `vectors` list, one 768-dim vector per text); a malformed one
+  raises `EmbeddingError`, is not retried, and moves on to the fallback URL.
 - A local llama-server (OpenAI-compatible `/v1/chat/completions`) for distillation.
 - Anthropic API (optional, `ANTHROPIC_API_KEY`) as distillation fallback for public sources.
 - Jina reader (`https://r.jina.ai/`) for JavaScript-rendered external sources marked `render: true`.

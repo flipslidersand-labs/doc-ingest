@@ -68,6 +68,7 @@ from merged pull requests titled `feat` / `fix` / `refactor` / `improve` (newest
 - ci: reusable workflow の固定 SHA を qa-workflows main 上の同内容コミットへ差し替える ([#300](https://github.com/flipslidersand-labs/doc-ingest/pull/300))
 - hooks: install-precommit を core.hooksPath 方式に変更 ([#256](https://github.com/flipslidersand-labs/doc-ingest/pull/256))
 - nugget: IDF を文書頻度で計算し、日本語の文分割・トークン化に対応する (#228) ([#241](https://github.com/flipslidersand-labs/doc-ingest/pull/241))
+- embed: 200 応答の JSON 不正・vectors 欠落・件数/次元不一致を EmbeddingError にし、フォールバック URL を試す (#398)
 - embed: 埋め込み応答の件数を検査し、通信系エラー全般でリトライ・フォールバックする (#229) ([#240](https://github.com/flipslidersand-labs/doc-ingest/pull/240))
 - logging: -v で DEBUG が出るようにし、独自 get_logger を標準 logging に置き換える (#223) ([#239](https://github.com/flipslidersand-labs/doc-ingest/pull/239))
 - embed: 検索クエリを query: で埋め込む (従来は文書側の passage: だった) (#222) ([#238](https://github.com/flipslidersand-labs/doc-ingest/pull/238))
