@@ -218,13 +218,13 @@ def test_embed_fallback_use_is_logged(monkeypatch, caplog):
 
 @respx.mock
 def test_embed_non_http_error_is_not_retried(monkeypatch):
-    """想定外の例外(壊れたレスポンス等)は握りつぶさず即座に伝播する。"""
+    """壊れたレスポンスはリトライせず、EmbeddingError として伝播する (#398: 旧 KeyError)。"""
     override_settings(embed_batch=16)
     monkeypatch.setattr(emb, "EMBED_RETRIES", 3)
     route = respx.post(get_settings().embed_url).mock(
         return_value=httpx.Response(200, json={"nope": 1})
     )
-    with patch("time.sleep") as sleep, pytest.raises(KeyError):
+    with patch("time.sleep") as sleep, pytest.raises(emb.EmbeddingError):
         emb.embed(["t"])
     assert route.call_count == 1
     sleep.assert_not_called()
@@ -311,10 +311,10 @@ class TestTransportErrorsAreRetriedAndFallBack:
     def test_falls_back_after_retrying_the_primary(self, exc):
         primary = respx.post(self.PRIMARY).mock(side_effect=exc)
         respx.post(self.FALLBACK).mock(
-            return_value=httpx.Response(200, json={"vectors": [[0.1] * 4]})
+            return_value=httpx.Response(200, json={"vectors": [[0.1] * 768]})
         )
         with patch("time.sleep"):
-            assert emb.embed(["t"]) == [[0.1] * 4]
+            assert emb.embed(["t"]) == [[0.1] * 768]
         assert primary.call_count == 2  # EMBED_RETRIES 回リトライしてから
 
     @respx.mock
@@ -359,3 +359,43 @@ class TestVectorCountIsChecked:
 
     def test_no_texts_is_fine(self):
         assert emb.embed([]) == []
+
+
+# --- #398: 200 応答の中身の検証 (非 JSON / vectors 欠落 / 件数 / 次元) -------------------------
+
+_GOOD = {"vectors": [[0.1] * 768]}
+_BAD_BODIES = {
+    "non_json": httpx.Response(200, content=b"<html>502 Bad Gateway</html>"),
+    "missing_vectors": httpx.Response(200, json={"detail": "ok"}),
+    "not_a_list": httpx.Response(200, json={"vectors": "oops"}),
+    "not_an_object": httpx.Response(200, json=[1, 2]),
+    "count_mismatch": httpx.Response(200, json={"vectors": [[0.1] * 768, [0.1] * 768]}),
+    "wrong_dim": httpx.Response(200, json={"vectors": [[0.1] * 384]}),
+    "vector_not_list": httpx.Response(200, json={"vectors": [None]}),
+}
+
+
+@pytest.mark.parametrize("case", sorted(_BAD_BODIES))
+@respx.mock
+def test_bad_200_from_primary_falls_back(monkeypatch, case):
+    override_settings(embed_batch=16, embed_url=PRIMARY_URL, embed_fallback_url=FALLBACK_URL)
+    monkeypatch.setattr(emb, "EMBED_RETRIES", 3)
+    primary = respx.post(PRIMARY_URL).mock(return_value=_BAD_BODIES[case])
+    respx.post(FALLBACK_URL).mock(return_value=httpx.Response(200, json=_GOOD))
+    with patch("time.sleep"):
+        vecs = emb.embed(["t"])
+    assert len(vecs) == 1
+    assert primary.call_count == 1  # 不正応答はリトライしない
+
+
+@pytest.mark.parametrize("case", sorted(_BAD_BODIES))
+@respx.mock
+def test_bad_200_everywhere_raises_embedding_error_with_clean_url(monkeypatch, case):
+    override_settings(embed_batch=16, embed_url=PRIMARY_URL + "?token=SECRET")
+    override_settings(embed_fallback_url="")
+    monkeypatch.setattr(emb, "EMBED_RETRIES", 3)
+    respx.post(PRIMARY_URL).mock(return_value=_BAD_BODIES[case])
+    with patch("time.sleep"), pytest.raises(emb.EmbeddingError) as ei:
+        emb.embed(["t"])
+    assert PRIMARY_URL in str(ei.value)
+    assert "SECRET" not in str(ei.value)
