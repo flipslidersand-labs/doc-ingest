@@ -337,6 +337,27 @@ class TestPdfValidation:
         assert "取り込めない URL" in result.output and "blocked address" in result.output
         assert "Traceback" not in result.output
 
+    def test_pdf_permission_error_is_a_one_line_error_not_a_traceback(self, mocker):
+        mocker.patch(
+            "ingest.pdf.ingest_pdf",
+            side_effect=PermissionError("outside base: /etc/x.pdf"),
+        )
+        result = CliRunner().invoke(main, ["pdf", "/etc/x.pdf"])
+        assert result.exit_code == 1
+        assert result.output.startswith("Error:") and "outside base" in result.output
+        assert "Traceback" not in result.output
+
+    def test_pdf_malformed_url_is_a_one_line_error_not_a_traceback(self, mocker):
+        mocker.patch(
+            "ingest.pdf.ingest_pdf",
+            side_effect=ValueError("bad url https://h/a.pdf?token=SECRET"),
+        )
+        result = CliRunner().invoke(main, ["pdf", "http://["])
+        assert result.exit_code == 1
+        assert "Traceback" not in result.output
+        assert "SECRET" not in result.output
+        assert result.output.startswith("Error:")
+
     def test_pdf_allow_cloud_flag_is_opt_in(self, mocker):
         mock_ingest = mocker.patch("ingest.pdf.ingest_pdf")
         CliRunner().invoke(main, ["pdf", "/some/file.pdf", "--allow-cloud"])
