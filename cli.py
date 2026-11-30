@@ -1,13 +1,18 @@
 """doc-ingest CLI entrypoint."""
 
+import contextlib
 import logging
 import re
+import xml.etree.ElementTree as ET
 
 import click
 import httpx
 
 from core.config import get_settings
+from core.distiller import DistillError
+from core.embedding import EmbeddingError
 from core.ingest_pipeline import IngestResult
+from core.redact import redact_urls
 from core.schema import Collection, collection_names, payload_origin
 from core.url_guard import UnsafeURLError, assert_safe_url, describe_http_error
 from ingest.arxiv import ingest_arxiv
@@ -21,6 +26,7 @@ _HELP_KEY = "doc_ingest.help_requested"
 _OWN_LOGGERS = ("core", "ingest", "cli", "__main__")
 
 
+_log = logging.getLogger(__name__)
 _CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 
@@ -38,6 +44,22 @@ def setup_logging(verbose: bool) -> None:
     level = logging.DEBUG if verbose else logging.INFO
     for name in _OWN_LOGGERS:
         logging.getLogger(name).setLevel(level)
+
+
+@contextlib.contextmanager
+def _runtime_failures():
+    """arxiv / pdf の実行時失敗 (要約・埋め込み・ネットワーク・XML) を ClickException にする (#393)。
+
+    ValueError / HTTPStatusError など個別に扱う例外は呼び出し側に任せる (HTTPStatusError は
+    RequestError の子ではない)。トレースバックは `-v` (DEBUG) のときだけログに出る。"""
+    try:
+        yield
+    except (DistillError, EmbeddingError, httpx.RequestError, ET.ParseError) as exc:
+        _log.debug("ingest failed", exc_info=True)
+        message = redact_urls(exc)
+        if isinstance(exc, (httpx.RequestError, ET.ParseError)):
+            message = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+        raise click.ClickException(_clean(message)) from exc
 
 
 class _Group(click.Group):
@@ -72,7 +94,8 @@ def arxiv(url: str, tags: str):
         raise click.BadParameter(str(exc), param_hint="'URL'") from exc
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]
     try:
-        ingest_arxiv(url, tags=tag_list)
+        with _runtime_failures():
+            ingest_arxiv(url, tags=tag_list)
     except ValueError as exc:  # 不正な arXiv ID・論文が見つからない・本文を抽出できない
         raise click.ClickException(str(exc)) from exc
     except httpx.HTTPStatusError as exc:  # str(exc) は query 付きの URL を含むので伏せて出す
@@ -200,7 +223,8 @@ def pdf(path: str, tags: str, allow_cloud: bool):
 
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]
     try:
-        ingest_pdf(path, tags=tag_list, allow_cloud=allow_cloud)
+        with _runtime_failures():
+            ingest_pdf(path, tags=tag_list, allow_cloud=allow_cloud)
     except FileNotFoundError:
         raise click.ClickException(f"ファイルが見つかりません: {path}")
     except UnsafeURLError as e:
