@@ -86,7 +86,7 @@ help text only mentions local files.
 |-------------------|---------|-------------|
 | `PATH` (required) | - | Local PDF path or URL. |
 | `--tags TEXT` | `""` | Comma-separated tags. |
-| `--allow-cloud` | off | Allow summarising a *local* PDF with Anthropic when the local LLM fails. Default is local only. A URL source is treated as public and may use the Anthropic fallback. |
+| `--allow-cloud` | off | Allow summarising a *local* PDF, or a URL carrying a query (signed-URL token) or userinfo, with Anthropic when the local LLM fails. Default is local only for those. A plain URL (no query, no userinfo; a fragment alone does not count) is treated as public and may use the Anthropic fallback. |
 
 ## Help output
 
@@ -209,7 +209,7 @@ minimums below, abort start-up.
 
 - コマンド: `arxiv URL [--tags]`、`design [FILE]`、`notes [FILE]`、`sync [--force] [--dry-run]`、`search QUERY [--collection] [--limit 1-100 既定5] [--nugget] [--nugget-k 既定3]`、`list`、`pdf PATH [--tags] [--allow-cloud]`。グローバルは `-v/--verbose`(自パッケージのみ DEBUG)。
 - `design` / `notes` は FILE 省略時に直近コミットの変更ファイルを取り込む(git フック用)。蒸留はローカル LLM のみ。FILE は `core/path_guard.py` で `DOC_INGEST_BASE_DIR`(既定は cwd)配下に制限され、さらにフック経由と同じ対象判定(design は `CLAUDE.md` 等のパターン、notes は 3 ディレクトリ配下の `.md`)を通る。外れたファイルは警告を出して取り込まず、失敗 1 件として数える(終了コード 1)。
-- `pdf` は実装上 URL も受け付けるが help 文はローカル PDF のみ。`--allow-cloud` はローカル PDF の要約失敗時に Anthropic へ送ることを許可する(既定は送らない)。
+- `pdf` は実装上 URL も受け付けるが help 文はローカル PDF のみ。`--allow-cloud` はローカル PDF と、query(署名付き URL)または userinfo を持つ URL の要約失敗時に Anthropic へ送ることを許可する(既定は送らない)。query も userinfo も無い URL は公開扱い(fragment のみは公開扱い)。
 - 終了コード: `design` / `notes` は取り込みに失敗した**ファイル**が 1 件以上なら 1(蒸留に失敗して旧 point を残したチャンクは「スキップ」として別に数え、警告のみで 0)。`arxiv` の不正 URL は usage エラー(2)、取り込み時の `ValueError` は 1。`pdf` の `FileNotFoundError` / `UnsafeURLError` は 1。`sync` は失敗ソース(取得失敗・書き込み失敗・例外)が 1 件以上なら 1(ETag 一致などの skipped は失敗ではない。`failed_at` と Discord 通知にも残る)。
 - 環境変数は上の表の通り(`core/config.py` が `.env` と環境から一括で読み、不正値は起動時に失敗)。
 - `uv run doc-ingest --help` は検証環境では起動できなかったため、出力は `uv run python cli.py --help` のもの(Usage 行が `cli.py`)。

@@ -55,7 +55,7 @@ The flow differs per source:
 | `external` (`sync`) | HTTPS via `safe_get` (optionally through the Jina reader when `render: true`), ETag / `If-None-Match`, HTML to markdown | `chunk_markdown`, sections capped at 300 tokens | none: raw chunks are embedded (public documents) | `replace_points` keyed on `source_url` |
 | `design`, `notes` | local `.md` files: the FILE argument, or files changed in the last commit (`design` skips anything under `node_modules`, `vendor`, `third_party`, `.venv`, `venv`, `site-packages` or `.git`) | `chunk_markdown` | per chunk, local LLM only; a failed chunk is skipped | `replace_points` keyed on `file_path`; ids of failed chunks are kept (`keep_extra_ids`) |
 | `arxiv` | arXiv API (+ first part of the PDF), or a blog page | none: one point per paper/page | whole abstract/body in one call (local, then Anthropic) | plain `upsert` (point id derived from the arxiv id or URL) |
-| `pdf` | local file or HTTPS URL | `chunk_text` | per chunk, local LLM; Anthropic fallback only for URLs or with `--allow-cloud`; a `DistillError` is not caught per chunk | `replace_points` keyed on `doc_id` |
+| `pdf` | local file or HTTPS URL | `chunk_text` | per chunk, local LLM; Anthropic fallback only for plain URLs (no query / userinfo) or with `--allow-cloud`; a `DistillError` is not caught per chunk | `replace_points` keyed on `doc_id` |
 
 `replace_points` (core/qdrant.py) fetches the old point ids, upserts the new points (embedding
 happens inside `upsert`), and only then deletes old ids that are not in the new set, so a failed
@@ -79,8 +79,8 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
 ### Key constraints and why
 
 - **Private sources never go to Anthropic.** `design` and `notes` call the distiller with
-  `local_only=True`; if the local LLM fails the chunk raises `DistillError`. A local PDF is also
-  local-only unless `--allow-cloud` is given. Reason: those documents may hold private content.
+  `local_only=True`; if the local LLM fails the chunk raises `DistillError`. A local PDF, or a PDF URL
+  with a query (signed token) or userinfo, is also local-only unless `--allow-cloud` is given. Reason: those documents may hold private content.
 - **A failed distillation never falls back to raw text.** Distilled chunks that fail are skipped,
   not embedded as the original text (`core/distiller.py` raises `DistillError`; empty summaries are
   rejected). The exception is `external` sync, which by design embeds raw public documentation
@@ -152,7 +152,7 @@ Qdrant、HTTP 埋め込みサービス(`EMBED_URL`、任意で `EMBED_FALLBACK_U
 
 ### 主要な制約と理由
 
-- **非公開ソースは Anthropic に送らない**: `design` / `notes` は `local_only=True`。ローカル PDF も `--allow-cloud` が無い限りローカルのみ。
+- **非公開ソースは Anthropic に送らない**: `design` / `notes` は `local_only=True`。ローカル PDF と、query(署名付き)または userinfo 付きの PDF URL も `--allow-cloud` が無い限りローカルのみ。
 - **要約に失敗した生テキストを埋め込まない**: 失敗したチャンクはスキップ(`DistillError`)。ただし `external` は設計上、公開ドキュメントの生チャンクをそのまま埋め込む。
 - **取り込んだ文書は信頼しない**: `<document>` で囲み、中の指示に従わないよう明記する(完全な防御ではない)。`trust` を point に保存し検索で表示する。
 - **パス検査**: `core/path_guard.py` は `design` / `notes` の FILE 引数を `DOC_INGEST_BASE_DIR`(既定は cwd)配下に制限する。`pdf` には適用されない。パイプライン内では symlink やリポ外に解決されるファイルは読まず、その point を削除する(`escapes_repo`)。
