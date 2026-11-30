@@ -190,12 +190,12 @@ def test_embed_retries_on_http_500_then_succeeds(monkeypatch):
 
 
 @respx.mock
-def test_embed_http_500_exhausted_raises_status_error(monkeypatch):
+def test_embed_http_500_exhausted_raises_embedding_error(monkeypatch):
     override_settings(embed_batch=16)
     monkeypatch.setattr(emb, "EMBED_RETRIES", 3)
     override_settings(embed_fallback_url="")
     route = respx.post(get_settings().embed_url).mock(return_value=httpx.Response(500))
-    with patch("time.sleep"), pytest.raises(httpx.HTTPStatusError):
+    with patch("time.sleep"), pytest.raises(emb.EmbeddingError, match="HTTP 500"):
         emb.embed(["t"])
     assert route.call_count == 3
 

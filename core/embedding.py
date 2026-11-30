@@ -9,7 +9,7 @@ from typing import Literal
 
 from core.config import get_settings
 from core.retry import with_retry
-from core.url_guard import strip_url
+from core.url_guard import describe_http_error, strip_url
 
 _log = logging.getLogger(__name__)
 
@@ -119,6 +119,9 @@ def _embed_batch(texts: list[str], mode: Mode = "index") -> list[list[float]]:
             if url != cfg.embed_url:
                 _log.warning("embed: using fallback %s (primary unavailable)", url)
             return vectors
+    if isinstance(last_exc, httpx.HTTPStatusError):
+        # str(last_exc) は query・userinfo 付きの URL を含む。連鎖も切る (#431)
+        raise EmbeddingError(f"embedding failed: {describe_http_error(last_exc)}") from None
     raise last_exc
 
 
