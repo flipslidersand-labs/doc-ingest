@@ -55,6 +55,33 @@ class TestChunkMarkdown:
     def test_empty_text_returns_empty(self):
         assert chunk_markdown("") == []
 
+    def test_hash_lines_inside_code_fence_are_not_headings(self):
+        """#397: フェンス内の `## ` で節を分割しない。"""
+        md = (
+            "## Setup\n```bash\n## install deps first\npip install foo bar baz\n```\n\n"
+            "## Next\n" + "n " * 30
+        )
+        chunks = chunk_markdown(md)
+        assert [c["section"] for c in chunks] == ["Setup", "Next"]
+        assert chunks[0]["text"].count("```") == 2
+        assert "## install deps first" in chunks[0]["text"]
+
+    def test_tilde_fence_and_longer_closing_fence(self):
+        md = "## A\n~~~\n## fake\n" + "x " * 30 + "\n~~~~\n## B\n" + "y " * 30
+        chunks = chunk_markdown(md)
+        assert [c["section"] for c in chunks] == ["A", "B"]
+
+    def test_shorter_or_different_fence_does_not_close(self):
+        md = "## A\n````\n```\n## fake\n~~~\n" + "x " * 30 + "\n````\n## B\n" + "y " * 30
+        chunks = chunk_markdown(md)
+        assert [c["section"] for c in chunks] == ["A", "B"]
+
+    def test_unclosed_fence_runs_to_end(self):
+        md = "## A\n" + "x " * 30 + "\n```\n## not a heading\n" + "y " * 30
+        chunks = chunk_markdown(md)
+        assert [c["section"] for c in chunks] == ["A"]
+        assert "## not a heading" in chunks[0]["text"]
+
     def test_oversized_section_is_subsplit(self):
         # one section whose body far exceeds the cap → multiple chunks
         body = "## Big\n" + "\n\n".join(["word " * 60] * 10)
