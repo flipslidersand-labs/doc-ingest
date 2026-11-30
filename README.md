@@ -72,18 +72,18 @@ doc-ingest pdf https://example.com/paper.pdf  # plain URLs are public (Anthropic
 Install the post-commit hook into one or more repos:
 
 ```bash
-# Default repos (mesh-drop / forge / fluxion)
-bash scripts/install-hooks.sh
-
-# Specific repo
-bash scripts/install-hooks.sh /path/to/repo
+# Repos are always passed explicitly (no built-in list; no arguments prints usage and exits 2)
+bash scripts/install-hooks.sh /path/to/repo [/path/to/other-repo ...]
 
 # Preview without writing
-bash scripts/install-hooks.sh --dry-run
+bash scripts/install-hooks.sh --dry-run /path/to/repo
 
 # Remove hook snippet
-bash scripts/install-hooks.sh --uninstall
+bash scripts/install-hooks.sh --uninstall /path/to/repo
 ```
+
+A path that does not exist is warned about on stderr and skipped; a summary line shows the
+counts, and the exit code is 1 only if every path was missing.
 
 Design docs (CLAUDE.md, ADR, docs/) are auto-ingested on every commit.
 
@@ -201,18 +201,17 @@ doc-ingest pdf https://example.com/paper.pdf  # 素の URL は公開扱い（Ant
 post-commit フックを 1 つ以上のリポジトリにインストール:
 
 ```bash
-# デフォルトリポ（mesh-drop / forge / fluxion）
-bash scripts/install-hooks.sh
-
-# 特定リポを指定
-bash scripts/install-hooks.sh /path/to/repo
+# 対象リポは必ず引数で指定（組み込みの一覧はなし。引数なしは usage を出して終了コード 2）
+bash scripts/install-hooks.sh /path/to/repo [/path/to/other-repo ...]
 
 # ドライラン（書き込まず確認）
-bash scripts/install-hooks.sh --dry-run
+bash scripts/install-hooks.sh --dry-run /path/to/repo
 
 # フックスニペットを削除
-bash scripts/install-hooks.sh --uninstall
+bash scripts/install-hooks.sh --uninstall /path/to/repo
 ```
+
+存在しないパスは stderr に警告して skip します。最後に件数の summary 行を出し、全パスが存在しなかった場合だけ終了コード 1 になります。
 
 コミットのたびに設計ドキュメント（CLAUDE.md / ADR / docs/）が自動取り込みされます。
 

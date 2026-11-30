@@ -117,6 +117,11 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
 - **Exit codes.** `design` / `notes` exit 1 when a file failed and `sync` exits 1 when a source failed, so
   callers (cron, CI) can notice; chunks skipped because distillation failed only warn. The git hooks
   deliberately ignore it (`|| true`). See [spec/cli.md](spec/cli.md).
+- **Migrating to `repo_id` (#410, step 1: tooling only).** `core.doc_key.repo_root_id` gives the
+  first 12 hex of the root commit SHA (None for shallow/no-commit/non-git). Ingest does not use it
+  yet. To move existing points: (1) `scripts/migrate_repo_id.py <repo paths...>` (dry-run, the
+  default); (2) read the counts and the reported names/points; (3) a human decides, then re-run
+  with `--apply`. It upserts the new id with the vector, then deletes the old id; re-runs are no-ops.
 
 ---
 
