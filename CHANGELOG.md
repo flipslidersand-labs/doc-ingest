@@ -32,6 +32,7 @@ from merged pull requests titled `feat` / `fix` / `refactor` / `improve` (newest
 
 ### Changed
 
+- core: config の項目対応・未使用の schema/qdrant 関数を整理する (#362) ([#379](https://github.com/flipslidersand-labs/doc-ingest/pull/379))
 - PDF テキスト抽出を共通化 (extract_pdf_text) ([#343](https://github.com/flipslidersand-labs/doc-ingest/pull/343))
 - strip_url を core.url_guard の公開関数へ移動 ([#341](https://github.com/flipslidersand-labs/doc-ingest/pull/341))
 - embedding: onnx_gpu 経路を撤去する ([#310](https://github.com/flipslidersand-labs/doc-ingest/pull/310))
@@ -52,6 +53,17 @@ from merged pull requests titled `feat` / `fix` / `refactor` / `improve` (newest
 
 ### Fixed
 
+- chunker: special token の文字列を含む本文を通常のテキストとして扱う ([#405](https://github.com/flipslidersand-labs/doc-ingest/pull/405))
+- cli: arxiv / pdf の実行時例外を ClickException にする ([#404](https://github.com/flipslidersand-labs/doc-ingest/pull/404))
+- embedding: 200 応答の不正を検証しフォールバックに進める ([#402](https://github.com/flipslidersand-labs/doc-ingest/pull/402))
+- design_docs: vendor 済み依存の配下を設計文書から除外する ([#401](https://github.com/flipslidersand-labs/doc-ingest/pull/401))
+- chunker: 末尾の短い段落を捨てない・_split_by_tokens が区切りを数える (#366) ([#384](https://github.com/flipslidersand-labs/doc-ingest/pull/384))
+- cli: sync の失敗で非ゼロ終了し、ファイル失敗と蒸留スキップを分けて数える ([#380](https://github.com/flipslidersand-labs/doc-ingest/pull/380))
+- git: サブディレクトリから実行しても変更ファイルを正しく解決する (#354) ([#378](https://github.com/flipslidersand-labs/doc-ingest/pull/378))
+- doc_key: リンク切れ symlink で旧チャンクが残る問題を直し、同名ディレクトリの key 衝突を design.md に明記 (#352) ([#377](https://github.com/flipslidersand-labs/doc-ingest/pull/377))
+- url_guard: 304 Not Modified を redirect 扱いにしない ([#376](https://github.com/flipslidersand-labs/doc-ingest/pull/376))
+- scripts: install-hooks が生成するフックにリポルートを埋め込み、起動失敗をログに残す ([#373](https://github.com/flipslidersand-labs/doc-ingest/pull/373))
+- url_guard: ConnectTimeout で次アドレスを試し、リダイレクト回数を文言に合わせる ([#364](https://github.com/flipslidersand-labs/doc-ingest/pull/364))
 - 取り込み失敗時に非ゼロ終了する (#332) ([#336](https://github.com/flipslidersand-labs/doc-ingest/pull/336))
 - ingest: isolate exceptions per file and report failure count ([#331](https://github.com/flipslidersand-labs/doc-ingest/pull/331))
 - scripts: .env クォート除去と commit-wrapper の -z 対応 ([#330](https://github.com/flipslidersand-labs/doc-ingest/pull/330))
@@ -128,6 +140,11 @@ from merged pull requests titled `feat` / `fix` / `refactor` / `improve` (newest
 
 ### Security
 
+- redact_urls が ) などを含む userinfo の後半を残さない (#385 の一部) ([#389](https://github.com/flipslidersand-labs/doc-ingest/pull/389))
+- strip_url が userinfo を落とす (#372) ([#383](https://github.com/flipslidersand-labs/doc-ingest/pull/383))
+- HTTP エラー・UnsafeURLError の出力から URL の query を伏せる ([#371](https://github.com/flipslidersand-labs/doc-ingest/pull/371))
+- sync のログ・Discord 通知・source_url から URL の query を伏せる (#359) ([#368](https://github.com/flipslidersand-labs/doc-ingest/pull/368))
+- ファイルを明示指定しても対象外の拡張子・ディレクトリの判定を通す ([#367](https://github.com/flipslidersand-labs/doc-ingest/pull/367))
 - escapes_repo が symlink ディレクトリ経由の .. を検出する ([#334](https://github.com/flipslidersand-labs/doc-ingest/pull/334))
 - skip symlinks passed via --file ([#324](https://github.com/flipslidersand-labs/doc-ingest/pull/324))
 - 取り込んだ文書の命令に要約が従わないようにし、出所の信頼度を保存・表示する (#225) ([#253](https://github.com/flipslidersand-labs/doc-ingest/pull/253))
