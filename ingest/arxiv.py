@@ -28,17 +28,29 @@ _TEXTUAL_APP_TYPES = {
     "application/xhtml+xml",
     "application/markdown",
     "application/x-markdown",
+    "application/yaml",
+    "application/x-yaml",
 }
 _ARXIV_ID_RE = re.compile(r"^\d{4}\.\d{4,5}(v\d+)?$")
 
 
-def _is_textual(content_type: str) -> bool:
-    """False for a declared binary Content-Type (pdf, image, octet-stream, ...).
+def _is_textual(content_type: str, content: bytes = b"") -> bool:
+    """False for a declared binary Content-Type (pdf, image, zip, ...).
 
     A missing Content-Type is allowed: the body is then judged on its text alone.
+    ``application/octet-stream`` is allowed only when *content* is strictly valid UTF-8
+    without NUL bytes (sites that serve docs or specs with a generic type).
     """
     ct = content_type.split(";")[0].strip().lower()
     if not ct or ct.startswith("text/"):
+        return True
+    if ct == "application/octet-stream":
+        if b"\x00" in content:
+            return False
+        try:
+            content.decode("utf-8")
+        except UnicodeDecodeError:
+            return False
         return True
     return ct.endswith(("+xml", "+json")) or ct in _TEXTUAL_APP_TYPES
 
@@ -140,7 +152,7 @@ def ingest_arxiv(url: str, tags: list[str] | None = None) -> None:
         resp = safe_get(url, timeout=30)
         resp.raise_for_status()
         ctype = resp.headers.get("content-type", "")
-        if not _is_textual(ctype):
+        if not _is_textual(ctype, resp.content):
             raise ValueError(
                 f"本文がテキストではない応答です (Content-Type: {ctype}): {strip_url(url)}"
             )
