@@ -130,7 +130,9 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
   points are deleted as stale and re-created under old ids; chunks whose distillation failed are
   lost). So: (a) stop the git hooks and cron; (b) dry-run, check host and counts; (c) `--apply`
   right before deploying PR2 (or deploy PR2 first and treat points without `repo_id` as old);
-  (d) re-run the dry-run and confirm every collection shows target 0; (e) re-enable hooks and cron.
+  (d) re-run the dry-run and confirm every collection shows target 0 (report-only and skipped
+  points are still counted in target and are left untouched, so target stays above 0 while they
+  remain; read those as the leftovers, not as a failed move); (e) re-enable hooks and cron.
 
 ---
 
