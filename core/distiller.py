@@ -38,12 +38,15 @@ def _local(prompt: str) -> str:
     with urllib.request.urlopen(req, timeout=cfg.local_llm_timeout) as resp:
         data = json.loads(resp.read())
     # 応答本文には入力文書の内容が反射され得るので、エラーには構造情報(型名・キー名)だけを載せる
+    # 型不正も ValueError に揃える(_generate が原因つきで DistillError に包む)ため TRY004 は無効化
     if not isinstance(data, dict):
         raise ValueError(f"unexpected response: {type(data).__name__}")  # noqa: TRY004
     choices = data.get("choices")
-    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-        keys = ",".join(sorted(str(k) for k in data)[:5])
+    if not isinstance(choices, list) or not choices:
+        keys = ",".join(str(k)[:40] for k in sorted(data, key=str)[:5])
         raise ValueError(f"unexpected response: choices missing or empty (keys={keys})")
+    if not isinstance(choices[0], dict):
+        raise ValueError("unexpected response: choices[0] is not an object")  # noqa: TRY004
     choice = choices[0]
     message = choice.get("message")
     if not isinstance(message, dict):

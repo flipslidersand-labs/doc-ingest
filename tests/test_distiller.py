@@ -272,3 +272,15 @@ class TestLocalMalformedResponse:
         mocker.patch("urllib.request.urlopen", return_value=self._resp({"choices": []}))
         with pytest.raises(distiller.DistillError, match="unexpected response"):
             distiller._generate("p", local_only=True)
+
+    def test_long_keys_are_truncated(self, mocker):
+        payload = {"k" * 3000: 1}
+        mocker.patch("urllib.request.urlopen", return_value=self._resp(payload))
+        with pytest.raises(ValueError, match="unexpected response") as ei:
+            distiller._local("p")
+        assert len(str(ei.value)) < 200
+
+    def test_choice_not_object_has_own_message(self, mocker):
+        mocker.patch("urllib.request.urlopen", return_value=self._resp({"choices": ["x"]}))
+        with pytest.raises(ValueError, match=r"choices\[0\] is not an object"):
+            distiller._local("p")
