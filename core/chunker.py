@@ -196,13 +196,28 @@ def _split_sections(text: str) -> list[str]:
 
 
 def chunk_markdown(text: str, max_section_tokens: int = MAX_SECTION_TOKENS) -> list[dict]:
-    sections = _split_sections(text)
-    chunks = []
-    idx = 0
-    for section in sections:
+    """Chunk by ``##`` / ``###`` sections; pieces under 10 tokens are merged, not dropped (#452).
+
+    A short piece (heading included, or the short tail of a split section) is appended to the
+    previous chunk when the result fits *max_section_tokens*; a short piece before any chunk is
+    put in front of the next one. When merging would exceed the limit it stays a chunk of its
+    own. Only pieces without any letter/digit (``_has_content`` false) are dropped.
+    Merging shifts ``chunk_index`` (and so point IDs); ingestion replaces the points anyway.
+    """
+    chunks: list[dict] = []
+    lead: list[str] = []  # 先頭の短い節 (まだ直前のチャンクが無い)
+    lead_heading = ""
+
+    def flush_lead() -> None:
+        nonlocal lead, lead_heading
+        if lead:
+            chunks.append(
+                {"text": "\n\n".join(lead), "section": lead_heading, "chunk_index": len(chunks)}
+            )
+            lead = []
+
+    for section in _split_sections(text):
         body = section.strip()
-        if _count_tokens(body) < 10:
-            continue
         heading = body.split("\n", 1)[0].strip()
         pieces = (
             [body]
@@ -210,14 +225,31 @@ def chunk_markdown(text: str, max_section_tokens: int = MAX_SECTION_TOKENS) -> l
             else _split_by_tokens(body, max_section_tokens)
         )
         for piece in pieces:
-            if _count_tokens(piece) < 10:
+            if _count_tokens(piece) < _MIN_CHUNK_TOKENS:
+                if not _has_content(piece):
+                    continue
+                if chunks and not lead:
+                    merged = chunks[-1]["text"] + "\n\n" + piece
+                    if _count_tokens(merged) <= max_section_tokens:
+                        chunks[-1]["text"] = merged
+                        continue
+                    chunks.append({"text": piece, "section": heading, "chunk_index": len(chunks)})
+                    continue
+                if lead and _count_tokens("\n\n".join([*lead, piece])) > max_section_tokens:
+                    flush_lead()
+                if not lead:
+                    lead_heading = heading
+                lead.append(piece)
                 continue
-            chunks.append(
-                {
-                    "text": piece,
-                    "section": heading,
-                    "chunk_index": idx,
-                }
-            )
-            idx += 1
+            if lead:
+                merged = "\n\n".join([*lead, piece])
+                if _count_tokens(merged) <= max_section_tokens:
+                    chunks.append(
+                        {"text": merged, "section": lead_heading, "chunk_index": len(chunks)}
+                    )
+                    lead = []
+                    continue
+                flush_lead()
+            chunks.append({"text": piece, "section": heading, "chunk_index": len(chunks)})
+    flush_lead()
     return chunks

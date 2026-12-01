@@ -396,3 +396,55 @@ class TestSplitByTokensCountsSeparators:
         paras = [f"p{i} x" for i in range(300)]
         pieces = _split_by_tokens("\n\n".join(paras), 100)
         assert "\n\n".join(pieces) == "\n\n".join(paras)
+
+
+class TestChunkMarkdownKeepsShortSections:
+    """10 token 未満の節・分割片を捨てない (#452)。"""
+
+    LONG = "word " * 40
+
+    def _all_text(self, chunks):
+        return "\n".join(c["text"] for c in chunks)
+
+    def test_adr_status_section_is_kept(self):
+        md = f"# ADR 1\n\n## Context\n{self.LONG}\n\n## Status\nAccepted\n"
+        assert "Accepted" in self._all_text(chunk_markdown(md))
+
+    def test_short_section_merges_into_previous_chunk(self):
+        md = f"## A\n{self.LONG}\n\n## 結論\n以上\n"
+        chunks = chunk_markdown(md)
+        assert len(chunks) == 1
+        assert chunks[0]["text"].endswith("結論\n以上")
+        assert chunks[0]["section"] == "A"
+
+    def test_leading_short_section_merges_into_next_chunk(self):
+        md = f"## Status\nAccepted\n\n## B\n{self.LONG}\n"
+        chunks = chunk_markdown(md)
+        assert len(chunks) == 1
+        assert chunks[0]["text"].startswith("Status\nAccepted")
+        assert "word" in chunks[0]["text"]
+
+    def test_short_section_stays_standalone_when_merge_exceeds_limit(self):
+        md = f"## A\n{self.LONG}\n\n## Status\nAccepted\n"
+        limit = _count_tokens(f"A\n{self.LONG}".strip()) + 2
+        chunks = chunk_markdown(md, max_section_tokens=limit)
+        assert len(chunks) == 2
+        assert chunks[1]["text"] == "Status\nAccepted"
+        assert [c["chunk_index"] for c in chunks] == [0, 1]
+
+    def test_short_tail_of_split_section_is_kept(self):
+        chunks = chunk_markdown("## S\n" + "x " * 105, max_section_tokens=100)
+        assert sum(c["text"].count("x") for c in chunks) == 105
+        assert all(_count_tokens(c["text"]) <= 100 for c in chunks)
+
+    def test_file_of_only_short_sections_is_not_empty(self):
+        chunks = chunk_markdown("## Status\nAccepted\n\n## 結論\n以上\n")
+        text = self._all_text(chunks)
+        assert "Accepted" in text and "以上" in text
+        assert [c["chunk_index"] for c in chunks] == list(range(len(chunks)))
+
+    def test_symbol_only_short_sections_are_still_dropped(self):
+        assert chunk_markdown("## --\n---\n\n## **\n") == []
+        md = f"## A\n{self.LONG}\n\n## --\n"
+        assert len(chunk_markdown(md)) == 1
+        assert "--" not in chunk_markdown(md)[0]["text"]
