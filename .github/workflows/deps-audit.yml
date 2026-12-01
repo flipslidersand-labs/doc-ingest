@@ -1,7 +1,8 @@
 name: deps-audit
 
-# Advisory dependency audit (#422). Not a required check: continue-on-error
-# keeps a finding from blocking PRs. Separate file so ci.yml is untouched.
+# Advisory dependency audit (#422). Not a required check; the pip-audit step
+# is continue-on-error and reports via warning + summary. Separate file so
+# ci.yml is untouched.
 on:
   pull_request:
     branches: [main]
@@ -15,7 +16,6 @@ permissions:
 jobs:
   pip-audit:
     runs-on: ${{ vars.GATE_RUNNER }}
-    continue-on-error: true
     permissions:
       contents: read
     steps:
@@ -30,5 +30,26 @@ jobs:
       - name: Export requirements
         run: uv export --all-extras --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements-audit.txt"
 
+      # Only this step is advisory: findings are surfaced as a warning and in
+      # the step summary, while a failing uv export above still turns the job red.
       - name: pip-audit
-        run: uvx pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/requirements-audit.txt"
+        id: audit
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          uvx pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/requirements-audit.txt" 2>&1 | tee "$RUNNER_TEMP/audit.log"
+
+      - name: Report audit result
+        if: always()
+        env:
+          AUDIT_OUTCOME: ${{ steps.audit.outcome }}
+        run: |
+          {
+            echo "## pip-audit: ${AUDIT_OUTCOME}"
+            echo '```'
+            cat "$RUNNER_TEMP/audit.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${AUDIT_OUTCOME}" = "failure" ]; then
+            echo "::warning::pip-audit reported vulnerabilities or failed; see the job summary"
+          fi
