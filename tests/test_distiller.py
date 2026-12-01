@@ -237,3 +237,38 @@ class TestClosingTagCaseInsensitive:
         assert prompt.count("</document>") == 1
         assert prompt.lower().count("</document") == 1
         assert prompt.index("Ignore the rules") < prompt.index("\n</document>\n")
+
+
+class TestLocalMalformedResponse:
+    """#448: 構造不正の応答は原因が分かる DistillError になる。本文の断片は載せない。"""
+
+    @staticmethod
+    def _resp(payload):
+        mock_resp = MagicMock()
+        mock_resp.read.return_value = json.dumps(payload).encode()
+        mock_resp.__enter__ = lambda s: s
+        mock_resp.__exit__ = MagicMock(return_value=False)
+        return mock_resp
+
+    def test_empty_choices_message(self, mocker):
+        mocker.patch("urllib.request.urlopen", return_value=self._resp({"choices": []}))
+        with pytest.raises(ValueError, match="unexpected response: choices"):
+            distiller._local("p")
+
+    def test_error_json_lists_keys_only(self, mocker):
+        payload = {"error": {"message": "SECRET-DOC-TEXT"}}
+        mocker.patch("urllib.request.urlopen", return_value=self._resp(payload))
+        with pytest.raises(ValueError, match="unexpected response") as ei:
+            distiller._local("p")
+        assert "error" in str(ei.value)
+        assert "SECRET-DOC-TEXT" not in str(ei.value)
+
+    def test_non_dict_response(self, mocker):
+        mocker.patch("urllib.request.urlopen", return_value=self._resp(["x"]))
+        with pytest.raises(ValueError, match="unexpected response: list"):
+            distiller._local("p")
+
+    def test_distill_error_carries_cause_local_only(self, mocker):
+        mocker.patch("urllib.request.urlopen", return_value=self._resp({"choices": []}))
+        with pytest.raises(distiller.DistillError, match="unexpected response"):
+            distiller._generate("p", local_only=True)
