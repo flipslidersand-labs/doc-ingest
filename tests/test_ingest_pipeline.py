@@ -681,3 +681,66 @@ class TestExplicitFileSymlink:
         assert seen == []
         up.assert_not_called()
         assert "skipping" in caplog.text
+
+
+class TestTargetRelative:
+    """#451: _target_relative の3経路 (git ルート相対 / allowed base 相対 / 無変更) を直接検証する。"""
+
+    @staticmethod
+    def _call(file, monkeypatch, cwd, base=None):
+        from core.ingest_pipeline import _target_relative
+
+        monkeypatch.chdir(cwd)
+        # base 未指定でも cwd へ落ちて結果が cwd に依存しないよう、常に明示する
+        override_settings(doc_ingest_base_dir=str(base if base is not None else cwd))
+        return _target_relative(str(file))
+
+    def test_nested_repo_gives_path_relative_to_git_root_not_to_base(self, tmp_path, monkeypatch):
+        # base (tmp_path) の下に入れ子のリポがある: git ルートが先に効く (順序依存)
+        repo = tmp_path / "outer" / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / ".git").mkdir()
+        got = self._call(repo / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+        assert got == Path("docs/a.md")
+
+    def test_git_file_of_a_worktree_counts_as_a_repo_root(self, tmp_path, monkeypatch):
+        wt = tmp_path / "outer" / "wt"
+        (wt / "docs").mkdir(parents=True)
+        (wt / ".git").write_text("gitdir: /nonexistent/gitdir\n")
+        got = self._call(wt / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+        assert got == Path("docs/a.md")
+
+    def test_dangling_git_symlink_still_counts_as_a_repo_root(self, tmp_path, monkeypatch):
+        # exists() なら偽、lexists() なら真になる .git
+        repo = tmp_path / "outer" / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / ".git").symlink_to(tmp_path / "missing")
+        got = self._call(repo / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+        assert got == Path("docs/a.md")
+
+    def test_outside_git_is_relative_to_allowed_base(self, tmp_path, monkeypatch):
+        base = tmp_path / "base"
+        (base / "notes").mkdir(parents=True)
+        got = self._call(base / "notes" / "n.md", monkeypatch, tmp_path, base=base)
+        assert got == Path("notes/n.md")
+
+    def test_outside_git_and_base_is_returned_unchanged(self, tmp_path, monkeypatch):
+        base = tmp_path / "base"
+        other = tmp_path / "other"
+        base.mkdir()
+        other.mkdir()
+        # 絶対パスはそのまま、相対パスも字面のまま (cwd は base の外)
+        assert self._call(other / "x.md", monkeypatch, other, base=base) == other / "x.md"
+        assert self._call("x.md", monkeypatch, other, base=base) == Path("x.md")
+
+    def test_symlink_is_judged_lexically_not_resolved(self, tmp_path, monkeypatch):
+        repo = tmp_path / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / ".git").mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "real.md").write_text("x")
+        (repo / "docs" / "link.md").symlink_to(outside / "real.md")
+        # 辿れば repo の外だが、字面のまま repo 相対になる
+        got = self._call(repo / "docs" / "link.md", monkeypatch, repo, base=repo)
+        assert got == Path("docs/link.md")
