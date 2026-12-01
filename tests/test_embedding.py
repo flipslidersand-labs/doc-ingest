@@ -171,7 +171,7 @@ def test_primary_used_when_available(monkeypatch):
 
 @respx.mock
 def test_embed_retries_on_http_500_then_succeeds(monkeypatch):
-    """501 以外の HTTP エラーはリトライ対象(501 だけが即フォールバック)。"""
+    """5xx (501 を除く) はリトライ対象。501 と 408/429 以外の 4xx は即フォールバック (#454)。"""
     override_settings(embed_batch=16)
     monkeypatch.setattr(emb, "EMBED_RETRIES", 3)
     calls = {"n": 0}
@@ -198,6 +198,59 @@ def test_embed_http_500_exhausted_raises_embedding_error(monkeypatch):
     with patch("time.sleep"), pytest.raises(emb.EmbeddingError, match="HTTP 500"):
         emb.embed(["t"])
     assert route.call_count == 3
+
+
+@respx.mock
+def test_embed_http_401_is_not_retried_and_goes_to_fallback(monkeypatch):
+    """#454: 恒久的な 4xx はリトライ (sleep) せず、すぐ fallback URL へ進む。"""
+    override_settings(embed_batch=16)
+    override_settings(embed_url=PRIMARY_URL)
+    override_settings(embed_fallback_url=FALLBACK_URL)
+    monkeypatch.setattr(emb, "EMBED_RETRIES", 3)
+    primary = respx.post(PRIMARY_URL).mock(return_value=httpx.Response(401))
+    respx.post(FALLBACK_URL).mock(return_value=httpx.Response(200, json={"vectors": [[0.1] * 768]}))
+    with patch("time.sleep") as sleep:
+        assert len(emb.embed(["t"])) == 1
+    assert primary.call_count == 1
+    sleep.assert_not_called()
+
+
+@respx.mock
+def test_embed_http_500_is_retried_before_fallback(monkeypatch):
+    override_settings(embed_batch=16)
+    override_settings(embed_url=PRIMARY_URL)
+    override_settings(embed_fallback_url=FALLBACK_URL)
+    monkeypatch.setattr(emb, "EMBED_RETRIES", 3)
+    primary = respx.post(PRIMARY_URL).mock(return_value=httpx.Response(500))
+    respx.post(FALLBACK_URL).mock(return_value=httpx.Response(200, json={"vectors": [[0.1] * 768]}))
+    with patch("time.sleep") as sleep:
+        assert len(emb.embed(["t"])) == 1
+    assert primary.call_count == 3
+    assert sleep.call_count == 2
+
+
+@respx.mock
+@pytest.mark.parametrize("status", [408, 429])
+def test_embed_http_408_429_are_retried(monkeypatch, status):
+    override_settings(embed_batch=16)
+    override_settings(embed_fallback_url="")
+    monkeypatch.setattr(emb, "EMBED_RETRIES", 3)
+    route = respx.post(get_settings().embed_url).mock(return_value=httpx.Response(status))
+    with patch("time.sleep"), pytest.raises(emb.EmbeddingError):
+        emb.embed(["t"])
+    assert route.call_count == 3
+
+
+@respx.mock
+def test_embed_http_501_is_not_retried(monkeypatch):
+    override_settings(embed_batch=16)
+    override_settings(embed_fallback_url="")
+    monkeypatch.setattr(emb, "EMBED_RETRIES", 3)
+    route = respx.post(get_settings().embed_url).mock(return_value=httpx.Response(501))
+    with patch("time.sleep") as sleep, pytest.raises(emb.EmbeddingError):
+        emb.embed(["t"])
+    assert route.call_count == 1
+    sleep.assert_not_called()
 
 
 @respx.mock
