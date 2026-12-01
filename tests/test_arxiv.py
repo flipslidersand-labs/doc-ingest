@@ -588,6 +588,72 @@ class TestEmptyInputIsNotSummarised:
         self.web.assert_not_called()
         self.upsert.assert_not_called()
 
+    @pytest.mark.parametrize("ctype", ["application/yaml", "application/x-yaml; charset=utf-8"])
+    def test_blog_yaml_content_types_pass(self, ctype):
+        respx.get("https://example.com/spec.yaml").mock(
+            return_value=httpx.Response(200, text="openapi: 3.0.0", headers={"content-type": ctype})
+        )
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv("https://example.com/spec.yaml")
+        self.upsert.assert_called_once()
+
+    def test_blog_octet_stream_with_utf8_text_passes(self):
+        respx.get("https://example.com/docs/page").mock(
+            return_value=httpx.Response(
+                200,
+                content="# 日本語のドキュメント".encode(),
+                headers={"content-type": "application/octet-stream"},
+            )
+        )
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv("https://example.com/docs/page")
+        self.web.assert_called_once()
+        self.upsert.assert_called_once()
+
+    @pytest.mark.parametrize("content", [b"%PDF-1.4 \xff\xfe", b"text\x00more", b"\xe3\x81"])
+    def test_blog_octet_stream_with_binary_body_is_refused(self, content):
+        respx.get("https://example.com/docs/blob").mock(
+            return_value=httpx.Response(
+                200, content=content, headers={"content-type": "application/octet-stream"}
+            )
+        )
+        from ingest.arxiv import ingest_arxiv
+
+        with pytest.raises(ValueError, match="テキストではない"):
+            ingest_arxiv("https://example.com/docs/blob")
+        self.web.assert_not_called()
+        self.upsert.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "ctype", ["application/pdf", "image/png", "application/zip", "application/javascript"]
+    )
+    def test_blog_binary_types_stay_refused_even_with_utf8_body(self, ctype):
+        respx.get("https://example.com/docs/file").mock(
+            return_value=httpx.Response(200, text="plain ascii", headers={"content-type": ctype})
+        )
+        from ingest.arxiv import ingest_arxiv
+
+        with pytest.raises(ValueError, match="テキストではない"):
+            ingest_arxiv("https://example.com/docs/file")
+        self.upsert.assert_not_called()
+
+    def test_blog_error_message_hides_userinfo_and_query(self):
+        url = "https://user:SECRET@example.com/blog/file?sig=SECRET"
+        respx.get("https://example.com/blog/file?sig=SECRET").mock(
+            return_value=httpx.Response(
+                200, content=b"\x00\x01", headers={"content-type": "application/octet-stream"}
+            )
+        )
+        from ingest.arxiv import ingest_arxiv
+
+        with pytest.raises(ValueError, match="テキストではない") as ei:
+            ingest_arxiv(url)
+        assert "SECRET" not in str(ei.value)
+        assert "user" not in str(ei.value)
+        self.upsert.assert_not_called()
+
     @pytest.mark.parametrize(
         "ctype",
         ["text/plain", "text/markdown; charset=utf-8", "application/json", "application/xml"],

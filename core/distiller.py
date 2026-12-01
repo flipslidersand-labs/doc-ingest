@@ -36,8 +36,22 @@ def _local(prompt: str) -> str:
         headers={"Content-Type": "application/json"},
     )
     with urllib.request.urlopen(req, timeout=cfg.local_llm_timeout) as resp:
-        choice = json.loads(resp.read())["choices"][0]
-    text = (choice["message"].get("content") or "").strip()
+        data = json.loads(resp.read())
+    # 応答本文には入力文書の内容が反射され得るので、エラーには構造情報(型名・キー名)だけを載せる
+    # 型不正も ValueError に揃える(_generate が原因つきで DistillError に包む)ため TRY004 は無効化
+    if not isinstance(data, dict):
+        raise ValueError(f"unexpected response: {type(data).__name__}")  # noqa: TRY004
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices:
+        keys = ",".join(str(k)[:40] for k in sorted(data, key=str)[:5])
+        raise ValueError(f"unexpected response: choices missing or empty (keys={keys})")
+    if not isinstance(choices[0], dict):
+        raise ValueError("unexpected response: choices[0] is not an object")  # noqa: TRY004
+    choice = choices[0]
+    message = choice.get("message")
+    if not isinstance(message, dict):
+        raise ValueError(f"unexpected response: message is {type(message).__name__}")  # noqa: TRY004
+    text = (message.get("content") or "").strip()
     if not text:
         # 思考でトークンを使い切ると本文が空になる。空文字を要約として埋め込まない。
         raise ValueError(f"empty response (finish_reason={choice.get('finish_reason')})")
@@ -55,10 +69,17 @@ def _anthropic(prompt: str) -> str:
         max_tokens=300,
         messages=[{"role": "user", "content": prompt}],
     )
-    text = msg.content[0].text.strip()
+    stop_reason = getattr(msg, "stop_reason", None)
+    blocks = list(getattr(msg, "content", None) or [])
+    texts = [b.text for b in blocks if getattr(b, "type", None) == "text"]
+    if not texts:
+        # refusal 等で content が空、または thinking 等の text 以外だけ。本文は載せず型だけ示す。
+        types = ",".join(str(getattr(b, "type", "?")) for b in blocks[:5]) or "none"
+        raise ValueError(f"no text block (stop_reason={stop_reason}, block types={types})")
+    text = "".join(texts).strip()
     if not text:
         # local 経路と揃える。空文字を要約として埋め込まず、_generate が DistillError に包む。
-        raise ValueError(f"empty response (stop_reason={getattr(msg, 'stop_reason', None)})")
+        raise ValueError(f"empty response (stop_reason={stop_reason})")
     return text
 
 
