@@ -745,19 +745,49 @@ class TestTargetRelative:
         got = self._call(repo / "docs" / "link.md", monkeypatch, repo, base=repo)
         assert got == Path("docs/link.md")
 
-    def test_directory_symlink_to_another_repo_does_not_borrow_its_git_root(
-        self, tmp_path, monkeypatch
-    ):
-        # #462: repo/linked -> other。other の .git を拾うと linked/docs/a.md が docs/a.md になり、
-        # フックが決して挙げない (リポには linked という symlink だけがある) 対象外パスが通る
+    @staticmethod
+    def _targets(rel):
+        from ingest.design_docs import _is_design_doc
+        from ingest.notes import _is_note
+
+        return _is_note(rel), _is_design_doc(rel)
+
+    @pytest.mark.parametrize(
+        ("link", "file"),
+        [
+            ("vault/10-projects/foo", "vault/10-projects/foo/X.md"),  # A
+            ("repo/linked", "repo/linked/docs/a.md"),  # B
+            ("repo/linked", "repo/linked/10-projects/x.md"),  # B2
+            ("vault/linked", "vault/linked/10-projects/x.md"),  # C
+        ],
+    )
+    def test_path_below_a_directory_symlink_is_no_target(self, tmp_path, monkeypatch, link, file):
+        # #462: link -> other (.git を持つ別リポ)。フックはリンク自体しか挙げないので、
+        # 辿った先のパスは notes・design のどちらの is_target も通してはならない
         other = tmp_path / "other"
-        (other / "docs").mkdir(parents=True)
+        for d in ("docs", "10-projects"):
+            (other / d).mkdir(parents=True)
         (other / ".git").mkdir()
-        repo = tmp_path / "repo"
-        (repo / ".git").mkdir(parents=True)
-        (repo / "linked").symlink_to(other, target_is_directory=True)
-        got = self._call(repo / "linked" / "docs" / "a.md", monkeypatch, repo, base=repo)
-        assert got == Path("linked/docs/a.md")
+        for top in ("repo", "vault"):
+            (tmp_path / top / ".git").mkdir(parents=True)
+        (tmp_path / link).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / link).symlink_to(other, target_is_directory=True)
+        top = tmp_path / file.split("/")[0]
+        got = self._call(tmp_path / file, monkeypatch, top, base=top)
+        assert self._targets(got) == (False, False)
+
+    def test_plain_paths_and_symlinked_repo_root_still_match(self, tmp_path, monkeypatch):
+        real = tmp_path / "real"
+        for d in ("docs", "10-projects"):
+            (real / d).mkdir(parents=True)
+        (real / ".git").mkdir()
+        alias = tmp_path / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        for root in (real, alias):
+            got = self._call(root / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+            assert self._targets(got)[1] is True
+            got = self._call(root / "10-projects" / "x.md", monkeypatch, tmp_path, base=tmp_path)
+            assert self._targets(got)[0] is True
 
     def test_repo_root_reached_only_through_a_symlink_is_still_used(self, tmp_path, monkeypatch):
         real = tmp_path / "real"
