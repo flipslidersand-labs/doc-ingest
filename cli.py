@@ -44,6 +44,9 @@ def setup_logging(verbose: bool) -> None:
     level = logging.DEBUG if verbose else logging.INFO
     for name in _OWN_LOGGERS:
         logging.getLogger(name).setLevel(level)
+    # httpx は INFO で生の URL (query・userinfo 込み) を出す。-v でも root が INFO 以下でも出さない (#438)
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
 
 
 @contextlib.contextmanager
