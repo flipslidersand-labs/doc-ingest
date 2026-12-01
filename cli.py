@@ -137,14 +137,22 @@ def _exit_on_failures(result: IngestResult) -> None:
 @click.argument("file", required=False)
 def design(file: str | None):
     """Ingest design docs (CLAUDE.md / ADR / docs/). Runs changed files when called from git hook."""
-    _exit_on_failures(ingest_design_docs(file))
+    try:
+        result = ingest_design_docs(file)
+    except PermissionError as e:  # base 外の --file (#447)
+        raise click.ClickException(f"読み込みが許可されていません: {redact_urls(e)}") from e
+    _exit_on_failures(result)
 
 
 @main.command()
 @click.argument("file", required=False)
 def notes(file: str | None):
     """Ingest curated Obsidian vault notes (10-projects/20-areas/30-resources). Runs changed files when called from git hook."""
-    _exit_on_failures(ingest_notes(file))
+    try:
+        result = ingest_notes(file)
+    except PermissionError as e:  # base 外の --file (#447)
+        raise click.ClickException(f"読み込みが許可されていません: {redact_urls(e)}") from e
+    _exit_on_failures(result)
 
 
 @main.command()
