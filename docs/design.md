@@ -124,6 +124,13 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
   yet. To move existing points: (1) `scripts/migrate_repo_id.py <repo paths...>` (dry-run, the
   default); (2) read the counts and the reported names/points; (3) a human decides, then re-run
   with `--apply`. It upserts the new id with the vector, then deletes the old id; re-runs are no-ops.
+  The script prints the Qdrant host (userinfo/query/fragment stripped) and the per-collection target
+  count first. **Order for production `--apply`:** an old-code ingest running between `--apply` and
+  the PR2 deploy undoes the move (old `replace_points` matches on `file_path` only, so migrated
+  points are deleted as stale and re-created under old ids; chunks whose distillation failed are
+  lost). So: (a) stop the git hooks and cron; (b) dry-run, check host and counts; (c) `--apply`
+  right before deploying PR2 (or deploy PR2 first and treat points without `repo_id` as old);
+  (d) re-run the dry-run and confirm every collection shows target 0; (e) re-enable hooks and cron.
 
 ---
 

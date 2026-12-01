@@ -256,3 +256,35 @@ def test_missing_collection_is_reported_with_zero_counts(tmp_path):
     lines = []
     res = mig.migrate(c, ["design", "notes"], [r], apply=False, out=lines.append)
     assert res["notes"]["target"] == 0 and any("コレクション無し" in ln for ln in lines)
+
+
+def _fake_settings(monkeypatch, url):
+    monkeypatch.setattr(mig, "get_settings", lambda: SimpleNamespace(qdrant_url=url))
+
+
+def test_main_apply_prints_host_and_target_count_first_without_secrets(
+    tmp_path, monkeypatch, capsys
+):
+    r = _repo(tmp_path, "proj")
+    _fake_settings(monkeypatch, "https://user:pw@qdrant.example.com:6333/p?api-key=SECRET#frag")
+    c = FakeQdrant(_data(_old("proj", "a.md", 0), _old("proj", "a.md", 1)))
+    assert mig.main([str(r), "design", "--apply"], client=c) == 0
+    out = capsys.readouterr().out
+    head = out.splitlines()[:2]
+    assert "qdrant.example.com:6333" in head[0]
+    assert "対象 2" in head[1]
+    for secret in ("user", "pw", "SECRET", "frag"):
+        assert secret not in out
+    assert c.writes > 0
+
+
+def test_main_defaults_to_dry_run_and_still_prints_target(tmp_path, monkeypatch, capsys):
+    r = _repo(tmp_path, "proj")
+    _fake_settings(monkeypatch, "http://localhost:6333")
+    c = FakeQdrant(_data(_old("proj", "a.md", 0)))
+    before = dict(c.cols["design"])
+    assert mig.main([str(r), "design"], client=c) == 0
+    out = capsys.readouterr().out
+    assert c.writes == 0 and c.cols["design"] == before
+    assert "localhost:6333" in out.splitlines()[0] and "対象 1" in out.splitlines()[1]
+    assert "dry-run" in out
