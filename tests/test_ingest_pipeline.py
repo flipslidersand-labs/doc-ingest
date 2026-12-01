@@ -529,6 +529,76 @@ def test_changed_matching_keeps_only_target_files(mocker):
     assert changed_matching(lambda p: p.suffix == ".md") == [Path("a.md")]
 
 
+class TestChangedMatchingRemovable:
+    """is_removable lets deleted paths through is_target; existing ones still need is_target (#428)."""
+
+    @staticmethod
+    def _setup(mocker, tmp_path, names, existing):
+        from pathlib import Path
+
+        for n in existing:
+            (tmp_path / n).write_text("x")
+        mocker.patch("core.ingest_pipeline.changed_files", return_value=[Path(n) for n in names])
+        mocker.patch(
+            "core.ingest_pipeline.resolve_from_cwd",
+            side_effect=lambda paths: [tmp_path / p for p in paths],
+        )
+
+    def test_existing_non_target_removable_is_excluded(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.txt"], existing=["a.txt"])
+        assert changed_matching(lambda p: False, is_removable=lambda p: True) == []
+
+    def test_missing_non_target_removable_is_kept(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.txt"], existing=[])
+        assert changed_matching(lambda p: False, is_removable=lambda p: True) == [
+            tmp_path / "a.txt"
+        ]
+
+    def test_without_is_removable_missing_non_target_is_dropped(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.txt"], existing=[])
+        assert changed_matching(lambda p: False) == []
+
+    def test_missing_path_not_removable_is_dropped(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.txt"], existing=[])
+        assert changed_matching(lambda p: False, is_removable=lambda p: False) == []
+
+    def test_existing_target_is_kept_and_pairs_stay_aligned(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.md", "b.txt", "c.md"], existing=["a.md", "b.txt"])
+        got = changed_matching(lambda p: p.suffix == ".md", is_removable=lambda p: True)
+        # a.md exists+target, b.txt exists non-target (out), c.md missing (kept as deletion)
+        assert got == [tmp_path / "a.md", tmp_path / "c.md"]
+
+    def test_unknown_repo_root_returns_empty(self, mocker):
+        from pathlib import Path
+
+        mocker.patch("core.ingest_pipeline.changed_files", return_value=[Path("a.md")])
+        mocker.patch("core.ingest_pipeline.resolve_from_cwd", return_value=[])
+        from core.ingest_pipeline import changed_matching
+
+        assert changed_matching(lambda p: True, is_removable=lambda p: True) == []
+
+    def test_unknown_repo_root_warns(self, mocker, caplog):
+        from pathlib import Path
+
+        mocker.patch("core.ingest_pipeline.changed_files", return_value=[Path("a.md")])
+        mocker.patch("core.git.repo_root", return_value=None)
+        from core.ingest_pipeline import changed_matching
+
+        with caplog.at_level("WARNING"):
+            assert changed_matching(lambda p: True, is_removable=lambda p: True) == []
+        assert "could not determine the git repo root" in caplog.text
+
+
 class TestPerFileIsolation:
     def test_exception_in_first_file_does_not_stop_the_second(self, mocker, tmp_path, caplog):
         bad = tmp_path / "bad.md"
