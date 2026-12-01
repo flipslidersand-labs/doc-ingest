@@ -12,7 +12,9 @@ _log = logging.getLogger(__name__)
 # multilingual-e5-base context window: 512 tokens. Leave headroom for the
 # "query: " / "passage: " prefix that the embedding service prepends.
 MAX_SECTION_TOKENS = 400
-_MIN_CHUNK_TOKENS = 10  # これ未満のチャンクは単独にしない(先頭は結合、末尾は直前に結合か残す)
+MIN_CHUNK_TOKENS = 10  # これ未満のチャンクは単独にしない(先頭は結合、末尾は直前に結合か残す)
+
+_MIN_CHUNK_TOKENS = MIN_CHUNK_TOKENS
 
 _enc = tiktoken.get_encoding("cl100k_base")
 
@@ -34,6 +36,10 @@ def cap_chunks(chunks: list[dict], label: str) -> list[dict]:
 
 def _count_tokens(text: str) -> int:
     return len(_encode(text))
+
+
+def count_tokens(text: str) -> int:
+    return _count_tokens(text)
 
 
 def _encode(text: str) -> list[int]:

@@ -35,11 +35,13 @@ class TestChunkMarkdown:
         assert len(chunks) == 1
         assert chunks[0]["section"] == "Deep"
 
-    def test_skips_short_sections(self):
+    def test_short_leading_section_is_merged_into_next(self):
+        # #452: 先頭の短い節は捨てず、次のチャンクの前に結合する
         md = "## Tiny\nhi\n\n## Real\n" + "a " * 30
         chunks = chunk_markdown(md)
         assert len(chunks) == 1
-        assert chunks[0]["section"] == "Real"
+        assert chunks[0]["section"] == "Tiny"
+        assert chunks[0]["text"].startswith("Tiny\nhi") and "Real" in chunks[0]["text"]
 
     def test_single_line_heading_no_slice_bug(self):
         # regression: heading_end=-1 caused body[:-1] before fix
