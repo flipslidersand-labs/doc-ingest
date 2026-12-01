@@ -12,7 +12,7 @@ doc-ingest [-v|--verbose] COMMAND [ARGS]...
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `-v`, `--verbose` | off | Set the `core`, `ingest`, `cli` and `__main__` loggers to DEBUG (INFO otherwise). The root logger stays at WARNING so third-party libraries (httpx, qdrant_client) stay quiet. Logs go to stderr. |
+| `-v`, `--verbose` | off | Set the `core`, `ingest`, `cli` and `__main__` loggers to DEBUG (INFO otherwise). The root logger stays at WARNING so third-party libraries (httpx, qdrant_client) stay quiet. The `httpx` and `httpcore` loggers are pinned to WARNING even with `-v` or an INFO root, because httpx logs the raw request URL (query, userinfo) at INFO (#438). Logs go to stderr. |
 
 On start-up (except when `--help` is requested) the group callback loads settings
 (`core.config.get_settings()`), which reads `.env` via `python-dotenv` and validates values.
