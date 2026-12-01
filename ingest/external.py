@@ -11,7 +11,7 @@ from typing import Literal
 import httpx
 from ruamel.yaml import YAML
 
-from core.chunker import cap_chunks, chunk_markdown
+from core.chunker import MIN_CHUNK_TOKENS, cap_chunks, chunk_markdown, count_tokens
 from core.config import get_settings
 from core.html import extract_markdown, looks_like_html
 from core.ids import make_id
@@ -210,6 +210,11 @@ def _fetch_source(source: dict, force: bool, now: str) -> FetchResult:
             _log.warning("HTML extraction empty, skipping (raw HTML not ingested): %s", shown)
             return FetchResult.skipped(url, source)
 
+    if count_tokens(body.strip()) < MIN_CHUNK_TOKENS:
+        # 本文全体が短い 200(エラーページ等)は chunk_markdown に渡さず skip する (#297)。
+        # chunk_markdown は短い節を結合して残すので、保護はここで明示的に持つ (#452)
+        _log.warning("no chunks extracted, skipping (existing points and ETag kept): %s", shown)
+        return FetchResult.skipped(url, source)
     chunks = cap_chunks(chunk_markdown(body, max_section_tokens=EXTERNAL_MAX_SECTION_TOKENS), shown)
     points = [
         {
