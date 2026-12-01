@@ -1085,3 +1085,33 @@ class TestWorkerExceptionFallbackIsRedacted:
         text = "\n".join(r.getMessage() for r in caplog.records if r.name == "ingest.external")
         assert "SECRET" not in text and "failed https://docs.example.com/x → RuntimeError" in text
         assert "failed_at" in source
+
+
+class TestShortSectionsAreMergedNotSkipped:
+    """#452: 本文全体が短いときだけ skip。短い節が複数あり合計 10 token 以上なら 1 チャンクで取り込む。"""
+
+    @respx.mock
+    def test_several_short_sections_totalling_10_tokens_are_ingested(self, mock_sources, mocker):
+        body = "## Status\nAccepted\n\n## 結論\n以上で決定とする\n\n## Date\n2026-12-01\n"
+        respx.get("https://example.com/api").mock(return_value=httpx.Response(200, text=body))
+        replace = mocker.patch("ingest.external.replace_points")
+        from ingest.external import sync_external
+
+        sync_external()
+
+        replace.assert_called_once()
+        points = replace.call_args.args[-1]
+        assert len(points) == 1
+        assert "Accepted" in points[0]["text"] and "以上" in points[0]["text"]
+
+    @respx.mock
+    def test_short_error_page_is_still_skipped(self, mock_sources, mocker):
+        respx.get("https://example.com/api").mock(
+            return_value=httpx.Response(200, text="## Error\nnot found")
+        )
+        replace = mocker.patch("ingest.external.replace_points")
+        from ingest.external import sync_external
+
+        sync_external()
+
+        replace.assert_not_called()
