@@ -869,6 +869,36 @@ class TestQdrantFailures:
         assert len(result.output.strip().splitlines()) == 1
         assert result.output.startswith("Error:")
 
+    @pytest.mark.parametrize(
+        ("target", "args"),
+        [("core.qdrant.search", ["search", "q"]), ("core.qdrant.list_collections", ["list"])],
+    )
+    def test_multiline_connect_error_is_folded(self, mocker, target, args):
+        import httpx
+        from qdrant_client.http.exceptions import ResponseHandlingException
+
+        err = ResponseHandlingException(httpx.ConnectError("refused\nsecond line\r\n\tthird"))
+        mocker.patch(target, side_effect=err)
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 1
+        assert result.output.splitlines() == [
+            "Error: Qdrant error: ConnectError: refused second line third"
+        ]
+
+    @pytest.mark.parametrize("reason", [None, ""])
+    @pytest.mark.parametrize(
+        ("target", "args"),
+        [("core.qdrant.search", ["search", "q"]), ("core.qdrant.list_collections", ["list"])],
+    )
+    def test_missing_reason_phrase_omits_none(self, mocker, target, args, reason):
+        import httpx
+        from qdrant_client.http.exceptions import UnexpectedResponse
+
+        mocker.patch(target, side_effect=UnexpectedResponse(500, reason, b"x", httpx.Headers()))
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 1
+        assert result.output.splitlines() == ["Error: Qdrant error: HTTP 500"]
+
 
 class TestFileOutsideBase:
     """#447: base 外の --file はトレースバックではなく 1 行の ClickException (pdf と同じ書式)。"""

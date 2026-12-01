@@ -683,6 +683,53 @@ class TestExplicitFileSymlink:
         assert "skipping" in caplog.text
 
 
+class TestExplicitFileDotDot:
+    """#473: --file の .. を字句的に畳むと、symlink 経由の実際の読み先とずれて判定を迂回した。"""
+
+    def test_dotdot_through_a_symlinked_dir_is_rejected_and_nothing_is_read(
+        self, mocker, tmp_path, monkeypatch, caplog
+    ):
+        import logging
+
+        from core.doc_key import _repo_info
+        from core.ingest_pipeline import ingest_changed_or_file
+
+        _repo_info.cache_clear()
+        repo = tmp_path / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / ".git").mkdir()
+        (repo / "docs" / "plain.md").write_text("## Plain\n" + "repo content " * 40)
+        other = repo / "other"
+        (other / "sub").mkdir(parents=True)
+        (other / "docs").mkdir()
+        (other / "docs" / "plain.md").write_text("## Other\n" + "other content " * 40)
+        (repo / "linked").symlink_to(other / "sub")
+        monkeypatch.chdir(repo)
+        mocker.patch("core.path_guard._allowed_base", return_value=repo.resolve())
+        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
+        up = mocker.patch("core.qdrant.upsert")
+        mocker.patch("core.qdrant.delete_by_ids")
+        mocker.patch("core.qdrant.ids_by_payload", return_value=[])
+        seen = []
+        try:
+            with caplog.at_level(logging.WARNING, logger="core.ingest_pipeline"):
+                result = ingest_changed_or_file(
+                    "linked/../docs/plain.md",
+                    is_target=lambda p: True,
+                    changed=list,
+                    collection="design",
+                    source_label="d",
+                    distill_fn=lambda t: seen.append(t) or "summary",
+                    nothing_msg="none",
+                )
+        finally:
+            _repo_info.cache_clear()
+        assert result.files_failed == 1
+        assert seen == []
+        up.assert_not_called()
+        assert "skipping" in caplog.text and ".." in caplog.text
+
+
 class TestTargetRelative:
     """#451: _target_relative の3経路 (git ルート相対 / allowed base 相対 / 無変更) を直接検証する。"""
 
@@ -744,3 +791,56 @@ class TestTargetRelative:
         # 辿れば repo の外だが、字面のまま repo 相対になる
         got = self._call(repo / "docs" / "link.md", monkeypatch, repo, base=repo)
         assert got == Path("docs/link.md")
+
+    @staticmethod
+    def _targets(rel):
+        from ingest.design_docs import _is_design_doc
+        from ingest.notes import _is_note
+
+        return _is_note(rel), _is_design_doc(rel)
+
+    @pytest.mark.parametrize(
+        ("link", "file"),
+        [
+            ("vault/10-projects/foo", "vault/10-projects/foo/X.md"),  # A
+            ("repo/linked", "repo/linked/docs/a.md"),  # B
+            ("repo/linked", "repo/linked/10-projects/x.md"),  # B2
+            ("vault/linked", "vault/linked/10-projects/x.md"),  # C
+        ],
+    )
+    def test_path_below_a_directory_symlink_is_no_target(self, tmp_path, monkeypatch, link, file):
+        # #462: link -> other (.git を持つ別リポ)。フックはリンク自体しか挙げないので、
+        # 辿った先のパスは notes・design のどちらの is_target も通してはならない
+        other = tmp_path / "other"
+        for d in ("docs", "10-projects"):
+            (other / d).mkdir(parents=True)
+        (other / ".git").mkdir()
+        for top in ("repo", "vault"):
+            (tmp_path / top / ".git").mkdir(parents=True)
+        (tmp_path / link).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / link).symlink_to(other, target_is_directory=True)
+        top = tmp_path / file.split("/")[0]
+        got = self._call(tmp_path / file, monkeypatch, top, base=top)
+        assert self._targets(got) == (False, False)
+
+    def test_plain_paths_and_symlinked_repo_root_still_match(self, tmp_path, monkeypatch):
+        real = tmp_path / "real"
+        for d in ("docs", "10-projects"):
+            (real / d).mkdir(parents=True)
+        (real / ".git").mkdir()
+        alias = tmp_path / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        for root in (real, alias):
+            got = self._call(root / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+            assert self._targets(got)[1] is True
+            got = self._call(root / "10-projects" / "x.md", monkeypatch, tmp_path, base=tmp_path)
+            assert self._targets(got)[0] is True
+
+    def test_repo_root_reached_only_through_a_symlink_is_still_used(self, tmp_path, monkeypatch):
+        real = tmp_path / "real"
+        (real / "docs").mkdir(parents=True)
+        (real / ".git").mkdir()
+        alias = tmp_path / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        got = self._call(alias / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+        assert got == Path("docs/a.md")
