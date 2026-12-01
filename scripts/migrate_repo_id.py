@@ -13,6 +13,15 @@ or more root SHAs is only reported. Points whose repo is unknown, or whose chunk
 found within MAX_CHUNK_INDEX, are reported and left untouched. Per batch: upsert (with the
 vector) first, then delete the old ids. Re-running is a no-op (points with repo_id are skipped).
 Run on the machine that owns the Qdrant credentials. Production runs are a human decision.
+
+Order for a production --apply (an old-code ingest running in between silently undoes the move:
+the old replace_points matches on file_path only, so migrated points are deleted as stale and
+re-created under the old ids, and chunks whose distillation failed are lost):
+  1. Stop the git hooks and cron that run ingest.
+  2. Dry-run; check the printed Qdrant host (query/userinfo are never printed) and the counts.
+  3. --apply immediately before deploying PR2 (ingest on the new ids), then deploy PR2.
+     (Alternative: deploy PR2 first, treating points without repo_id as old.)
+  4. Re-run the dry-run: every collection must show 対象 0. Then re-enable hooks and cron.
 """
 
 import argparse
@@ -24,9 +33,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from qdrant_client.models import PointStruct
 
+from core.config import get_settings
 from core.doc_key import _repo_info, repo_root_id
 from core.ids import make_id
 from core.schema import Collection
+from core.url_guard import strip_url
 
 COLLECTIONS = (Collection.DESIGN.value, Collection.NOTES.value)
 MAX_CHUNK_INDEX = 1000
@@ -79,10 +90,14 @@ def migrate_collection(client, name, names, ambiguous, apply, out=print) -> dict
         out(f"[{name}] コレクション無し (0 件)")
         return stats
     plan = []  # (old_id, new PointStruct)
+    todo = []
     for p in _scroll_all(client, name):
         payload = dict(p.payload or {})
-        if payload.get("repo_id"):
-            continue  # already migrated
+        if not payload.get("repo_id"):
+            todo.append(p)
+    out(f"[{name}] 対象 {len(todo)} 件 (repo_id 無し)")
+    for p in todo:
+        payload = dict(p.payload or {})
         stats["target"] += 1
         repo, fp = payload.get("repo", ""), payload.get("file_path", "")
         if repo in ambiguous:
@@ -139,6 +154,8 @@ def main(argv=None, client=None) -> int:
         from core.qdrant import client as get_client
 
         client = get_client()
+    out_url = strip_url(get_settings().qdrant_url)
+    print(f"接続先: {out_url} ({'--apply: 書き込みます' if args.apply else 'dry-run'})")
     migrate(client, cols or COLLECTIONS, paths, args.apply)
     return 0
 
