@@ -225,6 +225,11 @@ def ingest_changed_or_file(
         # 検証だけに使い、取り込みには元 (未解決) のパスを渡す。解決後のパスだと symlink 判定が
         # 効かず、指す先の中身が取り込まれる (#315)
         assert_safe_path(file)
+        # ".." は字句的に畳むと OS が実際に辿る先 (symlink の親) とずれ、symlink 判定を迂回する
+        # ので、畳まず拒否する (#473)
+        if ".." in Path(file).parts:
+            _log.warning("skipping %s: a path containing '..' is not accepted", file)
+            return IngestResult(files_failed=1)
         if not is_target(_target_relative(file)):
             _log.warning("skipping %s: not a target of the %s collection", file, collection)
             return IngestResult(files_failed=1)

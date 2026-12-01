@@ -683,6 +683,53 @@ class TestExplicitFileSymlink:
         assert "skipping" in caplog.text
 
 
+class TestExplicitFileDotDot:
+    """#473: --file の .. を字句的に畳むと、symlink 経由の実際の読み先とずれて判定を迂回した。"""
+
+    def test_dotdot_through_a_symlinked_dir_is_rejected_and_nothing_is_read(
+        self, mocker, tmp_path, monkeypatch, caplog
+    ):
+        import logging
+
+        from core.doc_key import _repo_info
+        from core.ingest_pipeline import ingest_changed_or_file
+
+        _repo_info.cache_clear()
+        repo = tmp_path / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / ".git").mkdir()
+        (repo / "docs" / "plain.md").write_text("## Plain\n" + "repo content " * 40)
+        other = repo / "other"
+        (other / "sub").mkdir(parents=True)
+        (other / "docs").mkdir()
+        (other / "docs" / "plain.md").write_text("## Other\n" + "other content " * 40)
+        (repo / "linked").symlink_to(other / "sub")
+        monkeypatch.chdir(repo)
+        mocker.patch("core.path_guard._allowed_base", return_value=repo.resolve())
+        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
+        up = mocker.patch("core.qdrant.upsert")
+        mocker.patch("core.qdrant.delete_by_ids")
+        mocker.patch("core.qdrant.ids_by_payload", return_value=[])
+        seen = []
+        try:
+            with caplog.at_level(logging.WARNING, logger="core.ingest_pipeline"):
+                result = ingest_changed_or_file(
+                    "linked/../docs/plain.md",
+                    is_target=lambda p: True,
+                    changed=list,
+                    collection="design",
+                    source_label="d",
+                    distill_fn=lambda t: seen.append(t) or "summary",
+                    nothing_msg="none",
+                )
+        finally:
+            _repo_info.cache_clear()
+        assert result.files_failed == 1
+        assert seen == []
+        up.assert_not_called()
+        assert "skipping" in caplog.text and ".." in caplog.text
+
+
 class TestTargetRelative:
     """#451: _target_relative の3経路 (git ルート相対 / allowed base 相対 / 無変更) を直接検証する。"""
 

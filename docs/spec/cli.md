@@ -39,7 +39,7 @@ design docs (also rejected when given as FILE).
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `FILE` (optional) | none | With a file: ingest just that file (validated by `core.path_guard.assert_safe_path`, then by the same target test as the hook mode: a file that is not a design doc is skipped with a warning and counts as one failure). Without: ingest the matching files changed in the last commit (git post-commit hook mode). |
+| `FILE` (optional) | none | With a file: ingest just that file (a path containing a `..` component is rejected with a warning and counts as one failure (#473); validated by `core.path_guard.assert_safe_path`, then by the same target test as the hook mode: a file that is not a design doc is skipped with a warning and counts as one failure). Without: ingest the matching files changed in the last commit (git post-commit hook mode). |
 
 ### `notes [FILE]`
 
