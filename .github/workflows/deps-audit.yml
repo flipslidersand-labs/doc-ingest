@@ -1,0 +1,55 @@
+name: deps-audit
+
+# Advisory dependency audit (#422). Not a required check; the pip-audit step
+# is continue-on-error and reports via warning + summary. Separate file so
+# ci.yml is untouched.
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ${{ vars.GATE_RUNNER }}
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # uv.lock is gitignored in this repo, so --frozen cannot be used:
+      # uv resolves pyproject.toml afresh (what a new install would get).
+      - name: Export requirements
+        run: uv export --all-extras --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements-audit.txt"
+
+      # Only this step is advisory: findings are surfaced as a warning and in
+      # the step summary, while a failing uv export above still turns the job red.
+      - name: pip-audit
+        id: audit
+        continue-on-error: true
+        run: |
+          set -o pipefail
+          uvx pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/requirements-audit.txt" 2>&1 | tee "$RUNNER_TEMP/audit.log"
+
+      - name: Report audit result
+        if: always()
+        env:
+          AUDIT_OUTCOME: ${{ steps.audit.outcome }}
+        run: |
+          {
+            echo "## pip-audit: ${AUDIT_OUTCOME}"
+            echo '```'
+            cat "$RUNNER_TEMP/audit.log" || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "${AUDIT_OUTCOME}" = "failure" ]; then
+            echo "::warning::pip-audit reported vulnerabilities or failed; see the job summary"
+          fi
