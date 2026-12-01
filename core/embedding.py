@@ -72,8 +72,10 @@ def _embed_retryable(e: Exception) -> bool:
     import httpx
 
     if isinstance(e, httpx.HTTPStatusError):
-        # 501 = collection not served by this backend → no retry, move to the next url
-        return e.response.status_code != 501
+        # 501 = collection not served by this backend → no retry, move to the next url.
+        # Other 4xx (401/403/404/422 ...) are permanent; only 5xx, 408 and 429 are retried (#454).
+        code = e.response.status_code
+        return (code >= 500 and code != 501) or code in (408, 429)
     return isinstance(e, httpx.TransportError)
 
 
