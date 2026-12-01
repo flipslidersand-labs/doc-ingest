@@ -161,16 +161,40 @@ def changed_matching(
     ]
 
 
+# .md でも docs/ 配下でもない名前: is_target (notes・design) がすべて拒否する
+_SYMLINKED = "<symlinked-directory>"
+
+
 def _target_relative(file: str) -> Path:
     """*file* as the post-commit hook would name it: relative to its git repo root.
 
-    Found lexically (no symlink following, like ``escapes_repo``). Outside any repo, relative to
-    the allowed base directory; failing that, unchanged.
+    Found lexically (like ``escapes_repo``). A ``.git`` seen only through a directory symlink
+    belongs to another repo, so a real repo root further up wins over it; it is used only when
+    there is no other. A repo root that is itself reached through a symlink is fine. Outside any
+    repo, relative to the allowed base directory; failing that, unchanged.
+
+    If a directory symlink lies below that root, the hook never names the path (the repo holds
+    only the link), so a name no ``is_target`` accepts is returned instead (#462).
     """
     lexical = Path(os.path.abspath(file))
-    top = next((p for p in lexical.parents if os.path.lexists(p / ".git")), None)
+    top = None
+    via_link = None
+    for p in lexical.parents:
+        if not os.path.lexists(p / ".git"):
+            continue
+        if not os.path.islink(p):
+            top = p
+            break
+        via_link = via_link or p
+    top = top or via_link
     for root in (top, _allowed_base()):
         if root is not None and lexical.is_relative_to(root):
+            # root より下に directory symlink があれば、フックが挙げない (リポには symlink
+            # 自体しか無い) パス。どの is_target も通らない値にする (#462)
+            if any(
+                os.path.islink(p) for p in lexical.parents if p != root and p.is_relative_to(root)
+            ):
+                return Path(_SYMLINKED)
             return lexical.relative_to(root)
     return Path(file)
 
