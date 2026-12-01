@@ -529,6 +529,76 @@ def test_changed_matching_keeps_only_target_files(mocker):
     assert changed_matching(lambda p: p.suffix == ".md") == [Path("a.md")]
 
 
+class TestChangedMatchingRemovable:
+    """is_removable lets deleted paths through is_target; existing ones still need is_target (#428)."""
+
+    @staticmethod
+    def _setup(mocker, tmp_path, names, existing):
+        from pathlib import Path
+
+        for n in existing:
+            (tmp_path / n).write_text("x")
+        mocker.patch("core.ingest_pipeline.changed_files", return_value=[Path(n) for n in names])
+        mocker.patch(
+            "core.ingest_pipeline.resolve_from_cwd",
+            side_effect=lambda paths: [tmp_path / p for p in paths],
+        )
+
+    def test_existing_non_target_removable_is_excluded(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.txt"], existing=["a.txt"])
+        assert changed_matching(lambda p: False, is_removable=lambda p: True) == []
+
+    def test_missing_non_target_removable_is_kept(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.txt"], existing=[])
+        assert changed_matching(lambda p: False, is_removable=lambda p: True) == [
+            tmp_path / "a.txt"
+        ]
+
+    def test_without_is_removable_missing_non_target_is_dropped(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.txt"], existing=[])
+        assert changed_matching(lambda p: False) == []
+
+    def test_missing_path_not_removable_is_dropped(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.txt"], existing=[])
+        assert changed_matching(lambda p: False, is_removable=lambda p: False) == []
+
+    def test_existing_target_is_kept_and_pairs_stay_aligned(self, mocker, tmp_path):
+        from core.ingest_pipeline import changed_matching
+
+        self._setup(mocker, tmp_path, ["a.md", "b.txt", "c.md"], existing=["a.md", "b.txt"])
+        got = changed_matching(lambda p: p.suffix == ".md", is_removable=lambda p: True)
+        # a.md exists+target, b.txt exists non-target (out), c.md missing (kept as deletion)
+        assert got == [tmp_path / "a.md", tmp_path / "c.md"]
+
+    def test_unknown_repo_root_returns_empty(self, mocker):
+        from pathlib import Path
+
+        mocker.patch("core.ingest_pipeline.changed_files", return_value=[Path("a.md")])
+        mocker.patch("core.ingest_pipeline.resolve_from_cwd", return_value=[])
+        from core.ingest_pipeline import changed_matching
+
+        assert changed_matching(lambda p: True, is_removable=lambda p: True) == []
+
+    def test_unknown_repo_root_warns(self, mocker, caplog):
+        from pathlib import Path
+
+        mocker.patch("core.ingest_pipeline.changed_files", return_value=[Path("a.md")])
+        mocker.patch("core.git.repo_root", return_value=None)
+        from core.ingest_pipeline import changed_matching
+
+        with caplog.at_level("WARNING"):
+            assert changed_matching(lambda p: True, is_removable=lambda p: True) == []
+        assert "could not determine the git repo root" in caplog.text
+
+
 class TestPerFileIsolation:
     def test_exception_in_first_file_does_not_stop_the_second(self, mocker, tmp_path, caplog):
         bad = tmp_path / "bad.md"
@@ -611,3 +681,66 @@ class TestExplicitFileSymlink:
         assert seen == []
         up.assert_not_called()
         assert "skipping" in caplog.text
+
+
+class TestTargetRelative:
+    """#451: _target_relative の3経路 (git ルート相対 / allowed base 相対 / 無変更) を直接検証する。"""
+
+    @staticmethod
+    def _call(file, monkeypatch, cwd, base=None):
+        from core.ingest_pipeline import _target_relative
+
+        monkeypatch.chdir(cwd)
+        # base 未指定でも cwd へ落ちて結果が cwd に依存しないよう、常に明示する
+        override_settings(doc_ingest_base_dir=str(base if base is not None else cwd))
+        return _target_relative(str(file))
+
+    def test_nested_repo_gives_path_relative_to_git_root_not_to_base(self, tmp_path, monkeypatch):
+        # base (tmp_path) の下に入れ子のリポがある: git ルートが先に効く (順序依存)
+        repo = tmp_path / "outer" / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / ".git").mkdir()
+        got = self._call(repo / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+        assert got == Path("docs/a.md")
+
+    def test_git_file_of_a_worktree_counts_as_a_repo_root(self, tmp_path, monkeypatch):
+        wt = tmp_path / "outer" / "wt"
+        (wt / "docs").mkdir(parents=True)
+        (wt / ".git").write_text("gitdir: /nonexistent/gitdir\n")
+        got = self._call(wt / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+        assert got == Path("docs/a.md")
+
+    def test_dangling_git_symlink_still_counts_as_a_repo_root(self, tmp_path, monkeypatch):
+        # exists() なら偽、lexists() なら真になる .git
+        repo = tmp_path / "outer" / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / ".git").symlink_to(tmp_path / "missing")
+        got = self._call(repo / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+        assert got == Path("docs/a.md")
+
+    def test_outside_git_is_relative_to_allowed_base(self, tmp_path, monkeypatch):
+        base = tmp_path / "base"
+        (base / "notes").mkdir(parents=True)
+        got = self._call(base / "notes" / "n.md", monkeypatch, tmp_path, base=base)
+        assert got == Path("notes/n.md")
+
+    def test_outside_git_and_base_is_returned_unchanged(self, tmp_path, monkeypatch):
+        base = tmp_path / "base"
+        other = tmp_path / "other"
+        base.mkdir()
+        other.mkdir()
+        # 絶対パスはそのまま、相対パスも字面のまま (cwd は base の外)
+        assert self._call(other / "x.md", monkeypatch, other, base=base) == other / "x.md"
+        assert self._call("x.md", monkeypatch, other, base=base) == Path("x.md")
+
+    def test_symlink_is_judged_lexically_not_resolved(self, tmp_path, monkeypatch):
+        repo = tmp_path / "repo"
+        (repo / "docs").mkdir(parents=True)
+        (repo / ".git").mkdir()
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        (outside / "real.md").write_text("x")
+        (repo / "docs" / "link.md").symlink_to(outside / "real.md")
+        # 辿れば repo の外だが、字面のまま repo 相対になる
+        got = self._call(repo / "docs" / "link.md", monkeypatch, repo, base=repo)
+        assert got == Path("docs/link.md")

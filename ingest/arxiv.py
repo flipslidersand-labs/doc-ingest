@@ -22,7 +22,25 @@ COLLECTION = Collection.RESEARCH.value
 _PDF_TEXT_LIMIT = 8000  # 要約に渡す本文の最大文字数
 _ATOM_NS = "http://www.w3.org/2005/Atom"
 _ARXIV_HOSTS = {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}
+_TEXTUAL_APP_TYPES = {
+    "application/json",
+    "application/xml",
+    "application/xhtml+xml",
+    "application/markdown",
+    "application/x-markdown",
+}
 _ARXIV_ID_RE = re.compile(r"^\d{4}\.\d{4,5}(v\d+)?$")
+
+
+def _is_textual(content_type: str) -> bool:
+    """False for a declared binary Content-Type (pdf, image, octet-stream, ...).
+
+    A missing Content-Type is allowed: the body is then judged on its text alone.
+    """
+    ct = content_type.split(";")[0].strip().lower()
+    if not ct or ct.startswith("text/"):
+        return True
+    return ct.endswith(("+xml", "+json")) or ct in _TEXTUAL_APP_TYPES
 
 
 def _arxiv_id(url: str) -> str | None:
@@ -98,6 +116,8 @@ def ingest_arxiv(url: str, tags: list[str] | None = None) -> None:
     if arxiv_id:
         meta = _fetch_arxiv(arxiv_id)
         body = _fetch_pdf_text(arxiv_id)
+        if not meta["abstract"].strip() and not body.strip():
+            raise ValueError(f"{arxiv_id} の抄録も本文も空のため要約しません")
         distilled = distill_paper(meta["abstract"], body=body)
         points = [
             {
@@ -119,7 +139,14 @@ def ingest_arxiv(url: str, tags: list[str] | None = None) -> None:
         assert_safe_url(url)
         resp = safe_get(url, timeout=30)
         resp.raise_for_status()
+        ctype = resp.headers.get("content-type", "")
+        if not _is_textual(ctype):
+            raise ValueError(
+                f"本文がテキストではない応答です (Content-Type: {ctype}): {strip_url(url)}"
+            )
         body = resp.text
+        if not body.strip():
+            raise ValueError(f"本文が空の応答です: {strip_url(url)}")
         if looks_like_html(resp.headers.get("content-type", ""), body):
             # Summarise the article, not <head>/scripts/CSS (distill_webpage truncates to 5000 chars)
             body = extract_markdown(body)

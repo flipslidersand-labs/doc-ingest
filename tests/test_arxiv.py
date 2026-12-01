@@ -475,6 +475,133 @@ class TestBlogBodyLimit:
         up.assert_not_called()
 
 
+def _atom(*inner: str) -> str:
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<feed xmlns="http://www.w3.org/2005/Atom"><entry>' + "".join(inner) + "</entry></feed>"
+    )
+
+
+class TestFetchArxivMissingFields:
+    """#450: 欠落要素は空文字・空リストになる挙動を固定する。"""
+
+    @pytest.mark.parametrize(
+        ("xml", "key", "expected"),
+        [
+            (_atom("<title>T</title><published>2020-01-02T00:00:00Z</published>"), "abstract", ""),
+            (_atom("<title>T</title><summary>   </summary>"), "abstract", ""),
+            (_atom("<summary>S</summary>"), "title", ""),
+            (_atom("<summary>S</summary>"), "authors", []),
+            (_atom("<summary>S</summary><author><name></name></author>"), "authors", []),
+            (_atom("<summary>S</summary><author></author>"), "authors", []),
+            (_atom("<summary>S</summary>"), "published_date", ""),
+            (_atom("<summary>S</summary><published></published>"), "published_date", ""),
+        ],
+    )
+    @respx.mock
+    def test_missing_element_gives_empty_value(self, xml, key, expected):
+        respx.get("https://export.arxiv.org/api/query?id_list=1706.03762").mock(
+            return_value=httpx.Response(200, text=xml)
+        )
+        from ingest.arxiv import _fetch_arxiv
+
+        assert _fetch_arxiv("1706.03762")[key] == expected
+
+
+class TestEmptyInputIsNotSummarised:
+    """#450: 抄録も本文も空なら LLM に渡さず、空の要約を external point にしない。"""
+
+    @pytest.fixture(autouse=True)
+    def _hermetic(self, mocker):
+        import socket
+
+        mocker.patch(
+            "socket.getaddrinfo",
+            return_value=[(socket.AF_INET, None, None, None, ("93.184.216.34", 0))],
+        )
+        self.paper = mocker.patch("ingest.arxiv.distill_paper", return_value="distilled")
+        self.web = mocker.patch("ingest.arxiv.distill_webpage", return_value="distilled")
+        self.upsert = mocker.patch("ingest.arxiv.upsert")
+        with respx.mock:
+            yield
+
+    @pytest.mark.parametrize("summary", ["", "<summary>  </summary>"])
+    def test_arxiv_with_empty_abstract_and_no_pdf_text_is_refused(self, mocker, summary):
+        respx.get("https://export.arxiv.org/api/query?id_list=1706.03762").mock(
+            return_value=httpx.Response(200, text=_atom("<title>T</title>", summary))
+        )
+        mocker.patch("ingest.arxiv._fetch_pdf_text", return_value="  \n")
+        from ingest.arxiv import ingest_arxiv
+
+        with pytest.raises(ValueError, match="1706.03762"):
+            ingest_arxiv("https://arxiv.org/abs/1706.03762")
+        self.paper.assert_not_called()
+        self.upsert.assert_not_called()
+
+    def test_arxiv_with_empty_abstract_but_pdf_text_is_still_ingested(self, mocker):
+        respx.get("https://export.arxiv.org/api/query?id_list=1706.03762").mock(
+            return_value=httpx.Response(200, text=_atom("<title>T</title>"))
+        )
+        mocker.patch("ingest.arxiv._fetch_pdf_text", return_value="body text")
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv("https://arxiv.org/abs/1706.03762")
+        self.paper.assert_called_once()
+        self.upsert.assert_called_once()
+
+    @pytest.mark.parametrize("body", ["", "  \n\t "])
+    def test_blog_empty_200_response_is_refused(self, body):
+        respx.get("https://example.com/blog/post?sig=SECRET").mock(
+            return_value=httpx.Response(200, text=body, headers={"content-type": "text/plain"})
+        )
+        from ingest.arxiv import ingest_arxiv
+
+        with pytest.raises(ValueError, match="本文が空") as ei:
+            ingest_arxiv("https://example.com/blog/post?sig=SECRET")
+        assert "SECRET" not in str(ei.value)
+        self.web.assert_not_called()
+        self.upsert.assert_not_called()
+
+    def test_blog_204_is_refused(self):
+        respx.get("https://example.com/blog/post").mock(return_value=httpx.Response(204))
+        from ingest.arxiv import ingest_arxiv
+
+        with pytest.raises(ValueError, match="本文が空"):
+            ingest_arxiv("https://example.com/blog/post")
+        self.web.assert_not_called()
+        self.upsert.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "ctype", ["application/pdf", "image/png", "application/octet-stream", "application/zip"]
+    )
+    def test_blog_binary_content_type_is_refused(self, ctype):
+        respx.get("https://example.com/blog/file?sig=SECRET").mock(
+            return_value=httpx.Response(
+                200, content=b"%PDF-1.4 \xff\xfe", headers={"content-type": ctype}
+            )
+        )
+        from ingest.arxiv import ingest_arxiv
+
+        with pytest.raises(ValueError, match="テキストではない") as ei:
+            ingest_arxiv("https://example.com/blog/file?sig=SECRET")
+        assert "SECRET" not in str(ei.value)
+        self.web.assert_not_called()
+        self.upsert.assert_not_called()
+
+    @pytest.mark.parametrize(
+        "ctype",
+        ["text/plain", "text/markdown; charset=utf-8", "application/json", "application/xml"],
+    )
+    def test_blog_text_like_content_types_still_pass(self, ctype):
+        respx.get("https://example.com/blog/post").mock(
+            return_value=httpx.Response(200, text="hello", headers={"content-type": ctype})
+        )
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv("https://example.com/blog/post")
+        self.upsert.assert_called_once()
+
+
 class TestHardening317:
     @pytest.mark.parametrize(
         "url",

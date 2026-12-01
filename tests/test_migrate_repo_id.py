@@ -208,6 +208,16 @@ def test_main_requires_a_repo_path():
         mig.main([], client=FakeQdrant({}))
 
 
+def test_main_apply_without_paths_exits_before_connecting_or_writing(capsys):
+    c = FakeQdrant(_data(_old("proj", "a.md", 0)))
+    before = dict(c.cols["design"])
+    with pytest.raises(SystemExit) as e:
+        mig.main(["--apply"], client=c)
+    assert e.value.code == 2
+    assert c.writes == 0 and c.cols["design"] == before
+    assert "接続先" not in capsys.readouterr().out
+
+
 def _new_id(rid, path, i):
     return make_id(f"{rid}:proj/{path}:{i}")
 
