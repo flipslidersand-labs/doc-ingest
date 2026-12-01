@@ -21,7 +21,8 @@ re-created under the old ids, and chunks whose distillation failed are lost):
   2. Dry-run; check the printed Qdrant host (query/userinfo are never printed) and the counts.
   3. --apply immediately before deploying PR2 (ingest on the new ids), then deploy PR2.
      (Alternative: deploy PR2 first, treating points without repo_id as old.)
-  4. Re-run the dry-run: every collection must show 対象 0. Then re-enable hooks and cron.
+  4. Re-run the dry-run: 対象 is 0, or only report-only/skipped points remain (they stay counted).
+     Then re-enable hooks and cron.
 """
 
 import argparse
