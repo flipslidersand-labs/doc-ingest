@@ -758,3 +758,12 @@ class TestTargetRelative:
         (repo / "linked").symlink_to(other, target_is_directory=True)
         got = self._call(repo / "linked" / "docs" / "a.md", monkeypatch, repo, base=repo)
         assert got == Path("linked/docs/a.md")
+
+    def test_repo_root_reached_only_through_a_symlink_is_still_used(self, tmp_path, monkeypatch):
+        real = tmp_path / "real"
+        (real / "docs").mkdir(parents=True)
+        (real / ".git").mkdir()
+        alias = tmp_path / "alias"
+        alias.symlink_to(real, target_is_directory=True)
+        got = self._call(alias / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
+        assert got == Path("docs/a.md")
