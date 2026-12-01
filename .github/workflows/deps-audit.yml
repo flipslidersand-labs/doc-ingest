@@ -1,0 +1,34 @@
+name: deps-audit
+
+# Advisory dependency audit (#422). Not a required check: continue-on-error
+# keeps a finding from blocking PRs. Separate file so ci.yml is untouched.
+on:
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ${{ vars.GATE_RUNNER }}
+    continue-on-error: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+
+      # uv.lock is gitignored in this repo, so --frozen cannot be used:
+      # uv resolves pyproject.toml afresh (what a new install would get).
+      - name: Export requirements
+        run: uv export --all-extras --no-hashes --no-emit-project -o "$RUNNER_TEMP/requirements-audit.txt"
+
+      - name: pip-audit
+        run: uvx pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/requirements-audit.txt"
