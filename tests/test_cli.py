@@ -833,3 +833,35 @@ class TestSyncExitCode:
         mocker.patch("ingest.external._notify_discord")
         mocker.patch("ingest.external._fetch_source", side_effect=RuntimeError("boom"))
         assert CliRunner().invoke(main, ["sync"]).exit_code == 1
+
+
+class TestQdrantFailures:
+    """search / list の Qdrant 例外は終了コード 1 の 1 行にする (#449)。URL・本文は出さない。"""
+
+    @staticmethod
+    def _errors():
+        import httpx
+        from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
+
+        url = "http://user:SECRETPW@qdrant.example:6333/c?api-key=SECRETQ"
+        return [
+            ResponseHandlingException(httpx.ConnectError(f"refused {url}")),
+            UnexpectedResponse(
+                401, "Unauthorized", b"body SECRETBODY " + url.encode(), httpx.Headers()
+            ),
+        ]
+
+    @pytest.mark.parametrize("idx", [0, 1])
+    @pytest.mark.parametrize(
+        ("target", "args"),
+        [("core.qdrant.search", ["search", "q"]), ("core.qdrant.list_collections", ["list"])],
+    )
+    def test_one_line_exit_one(self, mocker, idx, target, args):
+        mocker.patch(target, side_effect=self._errors()[idx])
+        result = CliRunner().invoke(main, args)
+        assert result.exit_code == 1
+        assert result.exception is None or isinstance(result.exception, SystemExit)
+        assert "Traceback" not in result.output
+        assert "SECRET" not in result.output
+        assert len(result.output.strip().splitlines()) == 1
+        assert result.output.startswith("Error:")

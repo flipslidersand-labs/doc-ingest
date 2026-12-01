@@ -7,6 +7,7 @@ import xml.etree.ElementTree as ET
 
 import click
 import httpx
+from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
 from core.config import get_settings
 from core.distiller import DistillError
@@ -57,6 +58,18 @@ def _runtime_failures():
     RequestError の子ではない)。トレースバックは `-v` (DEBUG) のときだけログに出る。"""
     try:
         yield
+    except UnexpectedResponse as exc:
+        # str(exc) はレスポンス本文を含む。状態コードと理由だけ出す (#449)。
+        _log.debug("qdrant failed", exc_info=True)
+        status = f"{exc.status_code} {exc.reason_phrase}".strip()
+        raise click.ClickException(_clean(redact_urls(f"Qdrant error: HTTP {status}"))) from exc
+    except ResponseHandlingException as exc:
+        _log.debug("qdrant failed", exc_info=True)
+        source = exc.source
+        detail = redact_urls(source)
+        name = type(source).__name__
+        message = f"Qdrant error: {name}: {detail}" if detail else f"Qdrant error: {name}"
+        raise click.ClickException(_clean(message)) from exc
     except (DistillError, EmbeddingError, httpx.RequestError, ET.ParseError) as exc:
         _log.debug("ingest failed", exc_info=True)
         message = redact_urls(exc)
@@ -202,7 +215,8 @@ def list_cmd():
     """List Qdrant collections with point counts and last ingest time."""
     from core.qdrant import list_collections
 
-    rows = list_collections()
+    with _runtime_failures():
+        rows = list_collections()
     if not rows:
         click.echo("No collections found.")
         return
