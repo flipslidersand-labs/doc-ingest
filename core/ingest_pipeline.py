@@ -164,11 +164,19 @@ def changed_matching(
 def _target_relative(file: str) -> Path:
     """*file* as the post-commit hook would name it: relative to its git repo root.
 
-    Found lexically (no symlink following, like ``escapes_repo``). Outside any repo, relative to
-    the allowed base directory; failing that, unchanged.
+    Found lexically (like ``escapes_repo``). The search stops at the first directory symlink on the
+    way up: a ``.git`` seen only through it belongs to another repo, and the hook never names
+    paths beyond such a link (#462). Then, or outside any repo, relative to the allowed base
+    directory; failing that, unchanged.
     """
     lexical = Path(os.path.abspath(file))
-    top = next((p for p in lexical.parents if os.path.lexists(p / ".git")), None)
+    top = None
+    for p in lexical.parents:
+        if os.path.islink(p):
+            break
+        if os.path.lexists(p / ".git"):
+            top = p
+            break
     for root in (top, _allowed_base()):
         if root is not None and lexical.is_relative_to(root):
             return lexical.relative_to(root)

@@ -744,3 +744,17 @@ class TestTargetRelative:
         # 辿れば repo の外だが、字面のまま repo 相対になる
         got = self._call(repo / "docs" / "link.md", monkeypatch, repo, base=repo)
         assert got == Path("docs/link.md")
+
+    def test_directory_symlink_to_another_repo_does_not_borrow_its_git_root(
+        self, tmp_path, monkeypatch
+    ):
+        # #462: repo/linked -> other。other の .git を拾うと linked/docs/a.md が docs/a.md になり、
+        # フックが決して挙げない (リポには linked という symlink だけがある) 対象外パスが通る
+        other = tmp_path / "other"
+        (other / "docs").mkdir(parents=True)
+        (other / ".git").mkdir()
+        repo = tmp_path / "repo"
+        (repo / ".git").mkdir(parents=True)
+        (repo / "linked").symlink_to(other, target_is_directory=True)
+        got = self._call(repo / "linked" / "docs" / "a.md", monkeypatch, repo, base=repo)
+        assert got == Path("linked/docs/a.md")
