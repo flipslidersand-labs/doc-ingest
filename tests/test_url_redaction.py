@@ -205,3 +205,40 @@ def test_pdf_not_found_message_has_no_query_for_url_like_path(scheme):
     assert result.exit_code == 1
     assert SECRET not in result.output
     assert "a.pdf" in result.output
+
+
+@pytest.fixture
+def _reset_httpx_loggers():
+    names = ("httpx", "httpcore")
+    saved = {n: logging.getLogger(n).level for n in names}
+    for n in names:
+        logging.getLogger(n).setLevel(logging.NOTSET)
+    yield
+    for n, lv in saved.items():
+        logging.getLogger(n).setLevel(lv)
+
+
+@respx.mock
+@pytest.mark.parametrize("command", ["search", "design"])
+def test_verbose_httpx_log_has_no_query_or_userinfo(command, mocker, caplog, _reset_httpx_loggers):
+    """#438: httpx 自身の INFO ログ (`HTTP Request: POST <生の URL>`) は root が INFO 以下でも、
+    `-v` を付けても出さない (httpx / httpcore を WARNING に固定)。"""
+    from core.config import get_settings
+    from core.embedding import embed
+    from tests.conftest import override_settings
+
+    mocker.patch("time.sleep")
+    url = f"http://user:{SECRET}@embed.example.com:9093/embed/batch?token={SECRET}"
+    override_settings(embed_url=url, embed_fallback_url="")
+    assert get_settings().embed_url == url
+    respx.post(url.split("?")[0]).mock(return_value=httpx.Response(500))
+    mocker.patch("core.qdrant.ensure_collection")
+    # design は対象ファイル探索を迂回して、実際の embed (= httpx 呼び出し) だけ通す
+    mocker.patch("cli.ingest_design_docs", side_effect=lambda _f: embed(["x"]) and 0)
+    args = ["-v", "search", "q"] if command == "search" else ["-v", "design"]
+
+    with caplog.at_level(logging.INFO):  # root を INFO にした環境 (cron など) を再現
+        CliRunner().invoke(main, args)
+
+    assert "HTTP Request" not in caplog.text
+    assert SECRET not in caplog.text
