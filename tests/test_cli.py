@@ -844,14 +844,24 @@ class TestQdrantFailures:
         from qdrant_client.http.exceptions import ResponseHandlingException, UnexpectedResponse
 
         url = "http://user:SECRETPW@qdrant.example:6333/c?api-key=SECRETQ"
+        import pydantic
+
+        class _Model(pydantic.BaseModel):
+            n: int
+
+        try:
+            _Model.model_validate({"n": "SECRETBODY not-an-int"})
+        except pydantic.ValidationError as validation_error:
+            invalid = validation_error
         return [
             ResponseHandlingException(httpx.ConnectError(f"refused {url}")),
+            ResponseHandlingException(invalid),
             UnexpectedResponse(
                 401, "Unauthorized", b"body SECRETBODY " + url.encode(), httpx.Headers()
             ),
         ]
 
-    @pytest.mark.parametrize("idx", [0, 1])
+    @pytest.mark.parametrize("idx", [0, 1, 2])
     @pytest.mark.parametrize(
         ("target", "args"),
         [("core.qdrant.search", ["search", "q"]), ("core.qdrant.list_collections", ["list"])],

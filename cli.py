@@ -66,10 +66,11 @@ def _runtime_failures():
     except ResponseHandlingException as exc:
         _log.debug("qdrant failed", exc_info=True)
         source = exc.source
-        detail = redact_urls(source)
         name = type(source).__name__
+        # ValidationError など応答本文を含みうる例外は型名だけ。通信エラーだけ詳細を出す。
+        detail = redact_urls(source) if isinstance(source, httpx.RequestError) else ""
         message = f"Qdrant error: {name}: {detail}" if detail else f"Qdrant error: {name}"
-        raise click.ClickException(_clean(message)) from exc
+        raise click.ClickException(" ".join(_clean(message).split())) from exc
     except (DistillError, EmbeddingError, httpx.RequestError, ET.ParseError) as exc:
         _log.debug("ingest failed", exc_info=True)
         message = redact_urls(exc)
