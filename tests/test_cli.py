@@ -577,11 +577,8 @@ class TestDesignCommand:
         CliRunner().invoke(main, ["design", "docs/a.md"])
         mock_notes.assert_not_called()
 
-    def test_path_outside_base_is_an_unhandled_permission_error(
-        self, mocker, monkeypatch, tmp_path
-    ):
-        # 現状の振る舞いを固定: CLI は PermissionError を捕捉せず、ClickException にもならない
-        # (実プロセスでは Traceback + 終了コード 1。CliRunner では result.exception に残る)。
+    def test_path_outside_base_is_a_click_error(self, mocker, monkeypatch, tmp_path):
+        # #447: PermissionError は ClickException (1 行) に変換される。
         base = tmp_path / "base"
         base.mkdir()
         monkeypatch.chdir(base)
@@ -589,9 +586,8 @@ class TestDesignCommand:
         mocker.patch("core.ingest_pipeline.head_sha", return_value="sha")
         result = CliRunner().invoke(main, ["design", "../outside.md"])
         assert result.exit_code == 1
-        assert isinstance(result.exception, PermissionError)
-        assert "outside the allowed base directory" in str(result.exception)
-        assert result.output == ""
+        assert isinstance(result.exception, SystemExit)
+        assert "outside the allowed base directory" in result.output
 
 
 class TestNotesCommand:
@@ -615,10 +611,8 @@ class TestNotesCommand:
         CliRunner().invoke(main, ["notes", "10-projects/a.md"])
         mock_design.assert_not_called()
 
-    def test_path_outside_base_is_an_unhandled_permission_error(
-        self, mocker, monkeypatch, tmp_path
-    ):
-        # design と同じく、現状は未捕捉の PermissionError (Traceback 経路)。
+    def test_path_outside_base_is_a_click_error(self, mocker, monkeypatch, tmp_path):
+        # design と同じく、PermissionError は ClickException (1 行) に変換される (#447)。
         base = tmp_path / "base"
         base.mkdir()
         monkeypatch.chdir(base)
@@ -626,9 +620,8 @@ class TestNotesCommand:
         mocker.patch("core.ingest_pipeline.head_sha", return_value="sha")
         result = CliRunner().invoke(main, ["notes", "../outside.md"])
         assert result.exit_code == 1
-        assert isinstance(result.exception, PermissionError)
-        assert "outside the allowed base directory" in str(result.exception)
-        assert result.output == ""
+        assert isinstance(result.exception, SystemExit)
+        assert "outside the allowed base directory" in result.output
 
 
 class TestStartupConfig:
@@ -875,3 +868,23 @@ class TestQdrantFailures:
         assert "SECRET" not in result.output
         assert len(result.output.strip().splitlines()) == 1
         assert result.output.startswith("Error:")
+
+
+class TestFileOutsideBase:
+    """#447: base 外の --file はトレースバックではなく 1 行の ClickException (pdf と同じ書式)。"""
+
+    @pytest.mark.parametrize("cmd", ["design", "notes"])
+    def test_outside_base_file_is_one_line_error(self, tmp_path, monkeypatch, cmd):
+        base = tmp_path / "base"
+        base.mkdir()
+        outside = tmp_path / "outside.md"
+        outside.write_text("# t\nbody\n")
+        monkeypatch.chdir(base)
+        override_settings(doc_ingest_base_dir=str(base))
+        result = CliRunner().invoke(main, [cmd, str(outside)])
+        assert result.exit_code == 1
+        assert result.exception is None or isinstance(result.exception, SystemExit)
+        assert "Traceback" not in result.output
+        assert result.output.startswith("Error: 読み込みが許可されていません")
+        assert "outside the allowed base directory" in result.output
+        assert len(result.output.strip().splitlines()) == 1
