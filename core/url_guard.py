@@ -286,6 +286,7 @@ def safe_get(
     timeout: float = 30,
     max_redirects: int = MAX_REDIRECTS,
     max_bytes: int | None = None,
+    hops: list[str] | None = None,
 ) -> httpx.Response:
     """GET *url* with manually-followed, re-validated redirects and a body size limit.
 
@@ -298,6 +299,9 @@ def safe_get(
     The body is streamed and refused past *max_bytes* (default ``MAX_DOWNLOAD_BYTES``,
     decoded size) instead of being read whole into memory (#224). Raises
     :class:`UnsafeURLError` when it is exceeded. Non-2xx responses are returned, not raised.
+
+    If *hops* is a list, every redirect target followed is appended to it (#481, as in
+    :func:`safe_download`).
 
     Does not itself validate *url* — call ``assert_safe_url(url)`` first if
     *url* is not already trusted.
@@ -318,7 +322,7 @@ def safe_get(
         return out
 
     return _follow_redirects(
-        url, build, headers=headers, timeout=timeout, max_redirects=max_redirects
+        url, build, headers=headers, timeout=timeout, max_redirects=max_redirects, hops=hops
     )
 
 

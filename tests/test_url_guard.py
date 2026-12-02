@@ -214,6 +214,17 @@ class TestSafeGet:
         assert resp.status_code == 200
         assert resp.text == "ok"
 
+    @respx.mock
+    def test_hops_records_redirect_targets(self):
+        signed = "https://example.com/d?X-Amz-Signature=S"
+        respx.get("https://example.com/p").mock(
+            return_value=httpx.Response(302, headers={"location": signed})
+        )
+        respx.get(signed).mock(return_value=httpx.Response(200, text="ok"))
+        hops: list[str] = []
+        assert safe_get("https://example.com/p", hops=hops).text == "ok"
+        assert hops == [signed]
+
     @pytest.mark.parametrize(
         ("ctype", "head", "enc"),
         [
