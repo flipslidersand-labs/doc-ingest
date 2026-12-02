@@ -844,3 +844,22 @@ class TestTargetRelative:
         alias.symlink_to(real, target_is_directory=True)
         got = self._call(alias / "docs" / "a.md", monkeypatch, tmp_path, base=tmp_path)
         assert got == Path("docs/a.md")
+
+    def test_link_to_another_repo_is_accepted_only_without_an_outer_repo(
+        self, tmp_path, monkeypatch
+    ):
+        # #473 の現状固定: base 配下に lk -> 他リポ があるだけなら、lk 側の .git をルートにして
+        # 通る (#466 の設計: ルート自身が symlink でも罰しない)。外側に実体のリポがあれば拒否
+        other = tmp_path / "other"
+        (other / "docs").mkdir(parents=True)
+        (other / ".git").mkdir()
+        base = tmp_path / "base"
+        base.mkdir()
+        (base / "lk").symlink_to(other, target_is_directory=True)
+        got = self._call(base / "lk" / "docs" / "a.md", monkeypatch, base, base=base)
+        assert got == Path("docs/a.md")
+        assert self._targets(got)[1] is True
+
+        (base / ".git").mkdir()
+        got = self._call(base / "lk" / "docs" / "a.md", monkeypatch, base, base=base)
+        assert self._targets(got) == (False, False)
