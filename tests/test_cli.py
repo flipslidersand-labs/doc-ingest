@@ -222,7 +222,16 @@ class TestArxivCommand:
         mocker.patch("cli.assert_safe_url")
         mock_ingest = mocker.patch("cli.ingest_arxiv")
         CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
-        mock_ingest.assert_called_once_with("https://arxiv.org/abs/1706.03762", tags=[])
+        mock_ingest.assert_called_once_with(
+            "https://arxiv.org/abs/1706.03762", tags=[], allow_cloud=False
+        )
+
+    def test_arxiv_allow_cloud_flag_is_opt_in(self, mocker):
+        mocker.patch("cli.assert_safe_url")
+        mock_ingest = mocker.patch("cli.ingest_arxiv")
+        url = "https://example.com/blog?sig=x"
+        CliRunner().invoke(main, ["arxiv", url, "--allow-cloud"])
+        mock_ingest.assert_called_once_with(url, tags=[], allow_cloud=True)
 
     def test_arxiv_value_error_is_a_clear_message_not_a_traceback(self, mocker):
         mocker.patch("cli.assert_safe_url")
@@ -257,7 +266,9 @@ class TestArxivCommand:
         mocker.patch("cli.assert_safe_url")
         mock_ingest = mocker.patch("cli.ingest_arxiv")
         CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762", "--tags", "ml,nlp"])
-        mock_ingest.assert_called_once_with("https://arxiv.org/abs/1706.03762", tags=["ml", "nlp"])
+        mock_ingest.assert_called_once_with(
+            "https://arxiv.org/abs/1706.03762", tags=["ml", "nlp"], allow_cloud=False
+        )
 
 
 class TestArxivValidation:

@@ -103,7 +103,13 @@ def main(verbose: bool):
 @main.command()
 @click.argument("url")
 @click.option("--tags", default="", help="Comma-separated project tags (e.g. forge,fluxion)")
-def arxiv(url: str, tags: str):
+@click.option(
+    "--allow-cloud",
+    is_flag=True,
+    help="Allow summarising a blog URL with a query or userinfo with Anthropic "
+    "when the local LLM fails (default: local only)",
+)
+def arxiv(url: str, tags: str, allow_cloud: bool):
     """Ingest an arxiv paper or tech blog post."""
     try:
         with _runtime_failures():  # 名前解決の失敗 (ResolveError) は終了コード 1 の 1 行 (#420)
@@ -113,7 +119,7 @@ def arxiv(url: str, tags: str):
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]
     try:
         with _runtime_failures():
-            ingest_arxiv(url, tags=tag_list)
+            ingest_arxiv(url, tags=tag_list, allow_cloud=allow_cloud)
     except ValueError as exc:  # 不正な arXiv ID・論文が見つからない・本文を抽出できない
         raise click.ClickException(_clean(redact_urls(exc))) from exc
     except httpx.HTTPStatusError as exc:  # str(exc) は query 付きの URL を含むので伏せて出す
