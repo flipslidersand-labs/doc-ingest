@@ -598,34 +598,6 @@ class TestEmptyInputIsNotSummarised:
         ingest_arxiv("https://example.com/spec.yaml")
         self.upsert.assert_called_once()
 
-    def test_blog_octet_stream_with_utf8_text_passes(self):
-        respx.get("https://example.com/docs/page").mock(
-            return_value=httpx.Response(
-                200,
-                content="# 日本語のドキュメント".encode(),
-                headers={"content-type": "application/octet-stream"},
-            )
-        )
-        from ingest.arxiv import ingest_arxiv
-
-        ingest_arxiv("https://example.com/docs/page")
-        self.web.assert_called_once()
-        self.upsert.assert_called_once()
-
-    @pytest.mark.parametrize("content", [b"%PDF-1.4 \xff\xfe", b"text\x00more", b"\xe3\x81"])
-    def test_blog_octet_stream_with_binary_body_is_refused(self, content):
-        respx.get("https://example.com/docs/blob").mock(
-            return_value=httpx.Response(
-                200, content=content, headers={"content-type": "application/octet-stream"}
-            )
-        )
-        from ingest.arxiv import ingest_arxiv
-
-        with pytest.raises(ValueError, match="テキストではない"):
-            ingest_arxiv("https://example.com/docs/blob")
-        self.web.assert_not_called()
-        self.upsert.assert_not_called()
-
     @pytest.mark.parametrize(
         "ctype", ["application/pdf", "image/png", "application/zip", "application/javascript"]
     )
@@ -666,6 +638,73 @@ class TestEmptyInputIsNotSummarised:
 
         ingest_arxiv("https://example.com/blog/post")
         self.upsert.assert_called_once()
+
+
+class TestBlogOctetStream:
+    """#459/#469: application/octet-stream は本文が UTF-8 のテキストのときだけ通す。"""
+
+    @pytest.fixture(autouse=True)
+    def _hermetic(self, mocker):
+        import socket
+
+        mocker.patch(
+            "socket.getaddrinfo",
+            return_value=[(socket.AF_INET, None, None, None, ("93.184.216.34", 0))],
+        )
+        self.web = mocker.patch("ingest.arxiv.distill_webpage", return_value="distilled")
+        self.upsert = mocker.patch("ingest.arxiv.upsert")
+        with respx.mock:
+            yield
+
+    def _get(self, content, ctype):
+        respx.get("https://example.com/docs/page").mock(
+            return_value=httpx.Response(200, content=content, headers={"content-type": ctype})
+        )
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv("https://example.com/docs/page")
+
+    @pytest.mark.parametrize(
+        "ctype",
+        [
+            "application/octet-stream",
+            "Application/Octet-Stream",
+            "  application/octet-stream  ",
+            "application/octet-stream; charset=utf-8",
+        ],
+    )
+    def test_utf8_text_passes(self, ctype):
+        self._get("# 日本語のドキュメント".encode(), ctype)
+        self.web.assert_called_once()
+        self.upsert.assert_called_once()
+
+    def test_charset_is_ignored_and_body_is_decoded_as_utf8(self):
+        self._get("# 日本語のドキュメント".encode(), "application/octet-stream; charset=shift_jis")
+        assert self.web.call_args.args[0] == "# 日本語のドキュメント"
+
+    @pytest.mark.parametrize(
+        "ctype",
+        [
+            "application/octet-stream",
+            "APPLICATION/OCTET-STREAM",
+            " application/octet-stream ",
+            "application/octet-stream; charset=utf-8",
+        ],
+    )
+    @pytest.mark.parametrize(
+        "content", [b"%PDF-1.4 \xff\xfe", b"text\x00more", b"\xe3\x81", b"%PDF-1.4 ascii only"]
+    )
+    def test_binary_or_pdf_body_is_refused(self, ctype, content):
+        with pytest.raises(ValueError, match="テキストではない"):
+            self._get(content, ctype)
+        self.web.assert_not_called()
+        self.upsert.assert_not_called()
+
+    def test_is_textual_requires_content(self):
+        from ingest.arxiv import _is_textual
+
+        with pytest.raises(TypeError):
+            _is_textual("application/octet-stream")
 
 
 class TestHardening317:
