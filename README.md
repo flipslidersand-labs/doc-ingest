@@ -38,6 +38,7 @@ doc-ingest arxiv https://arxiv.org/abs/2401.00123 --tags forge,fluxion
 
 # Ingest a tech blog post
 doc-ingest arxiv https://example.com/blog/post
+doc-ingest arxiv "https://example.com/blog/post?token=…" --allow-cloud  # a URL with a query / userinfo is local-only without --allow-cloud
 
 # Sync external API docs (ETag-based)
 doc-ingest sync
@@ -129,7 +130,7 @@ cd ~/projects/forge && for f in CLAUDE.md AGENTS.md docs/*.md adr/*.md ADR/*.md;
 
 ### Distillation
 
-LLM distillation pipeline: local **llama-server** (OpenAI-compatible `/v1/chat/completions`; set `LOCAL_LLM_URL`, optional `LOCAL_LLM_MODEL` / `LOCAL_LLM_TIMEOUT` / `LOCAL_LLM_MAX_TOKENS`) → **Anthropic Haiku** (if `ANTHROPIC_API_KEY` is set). If every backend fails, the chunk is skipped (never embedded as raw text). Private sources (notes, design docs, and local PDFs or URLs with a query / userinfo unless `pdf --allow-cloud` is given) never go to Anthropic. Point `LOCAL_LLM_URL` at a server with enough context (inputs are up to ~5000 chars); distillation runs serially by default (`DISTILL_WORKERS=1`).
+LLM distillation pipeline: local **llama-server** (OpenAI-compatible `/v1/chat/completions`; set `LOCAL_LLM_URL`, optional `LOCAL_LLM_MODEL` / `LOCAL_LLM_TIMEOUT` / `LOCAL_LLM_MAX_TOKENS`) → **Anthropic Haiku** (if `ANTHROPIC_API_KEY` is set). If every backend fails, the chunk is skipped (never embedded as raw text). Private sources (notes, design docs, and local PDFs or URLs with a query / userinfo unless `pdf` / `arxiv --allow-cloud` is given) never go to Anthropic. Point `LOCAL_LLM_URL` at a server with enough context (inputs are up to ~5000 chars); distillation runs serially by default (`DISTILL_WORKERS=1`).
 
 
 ---
@@ -167,6 +168,7 @@ doc-ingest arxiv https://arxiv.org/abs/2401.00123 --tags forge,fluxion
 
 # 技術ブログ記事を取り込む
 doc-ingest arxiv https://example.com/blog/post
+doc-ingest arxiv "https://example.com/blog/post?token=…" --allow-cloud  # query / userinfo 付き URL は --allow-cloud なしならローカルのみ
 
 # 外部 API ドキュメントを同期（ETag ベース）
 doc-ingest sync
@@ -249,7 +251,7 @@ cd ~/projects/forge && for f in CLAUDE.md AGENTS.md docs/*.md adr/*.md ADR/*.md;
 
 ### 蒸留（Distillation）
 
-LLM 蒸留パイプライン: ローカル **llama-server**（OpenAI 互換 `/v1/chat/completions`。`LOCAL_LLM_URL`、任意で `LOCAL_LLM_MODEL` / `LOCAL_LLM_TIMEOUT` / `LOCAL_LLM_MAX_TOKENS`）→ **Anthropic Haiku**（`ANTHROPIC_API_KEY` 設定時）。全て失敗したチャンクはスキップし、生テキストは埋め込まない。非公開ソース（notes・設計 doc、`pdf --allow-cloud` なしのローカル PDF と query / userinfo 付き URL）は Anthropic に送らない。入力は最大約 5000 字なので、`LOCAL_LLM_URL` は n_ctx に余裕のある台を指す。既定は直列実行（`DISTILL_WORKERS=1`）。
+LLM 蒸留パイプライン: ローカル **llama-server**（OpenAI 互換 `/v1/chat/completions`。`LOCAL_LLM_URL`、任意で `LOCAL_LLM_MODEL` / `LOCAL_LLM_TIMEOUT` / `LOCAL_LLM_MAX_TOKENS`）→ **Anthropic Haiku**（`ANTHROPIC_API_KEY` 設定時）。全て失敗したチャンクはスキップし、生テキストは埋め込まない。非公開ソース（notes・設計 doc、`pdf` / `arxiv --allow-cloud` なしのローカル PDF と query / userinfo 付き URL）は Anthropic に送らない。入力は最大約 5000 字なので、`LOCAL_LLM_URL` は n_ctx に余裕のある台を指す。既定は直列実行（`DISTILL_WORKERS=1`）。
 
 
 ## Version / Documentation

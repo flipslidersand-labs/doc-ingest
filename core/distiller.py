@@ -149,6 +149,6 @@ def distill_text(text: str, purpose: str, *, local_only: bool = False) -> str:
     return _generate(prompt, local_only=local_only)
 
 
-def distill_webpage(content: str) -> str:
+def distill_webpage(content: str, *, local_only: bool = False) -> str:
     prompt = _prompt("この技術記事の実装に使える要点を200字以内で。", ("", content[:5000]))
-    return _generate(prompt)
+    return _generate(prompt, local_only=local_only)

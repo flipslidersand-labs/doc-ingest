@@ -14,7 +14,7 @@ from core.pdf_text import extract_pdf_text
 from core.qdrant import upsert
 from core.redact import redact_urls
 from core.schema import Collection
-from core.url_guard import assert_safe_url, safe_download, safe_get, strip_url
+from core.url_guard import assert_safe_url, has_secret_part, safe_download, safe_get, strip_url
 
 _log = logging.getLogger(__name__)
 
@@ -120,7 +120,12 @@ def _fetch_pdf_text(arxiv_id: str) -> str:
         return ""
 
 
-def ingest_arxiv(url: str, tags: list[str] | None = None) -> None:
+def ingest_arxiv(url: str, tags: list[str] | None = None, allow_cloud: bool = False) -> None:
+    """Ingest an arxiv paper or tech blog post.
+
+    A blog URL carrying a query (signed-URL token) or userinfo is private, like in ingest_pdf:
+    it is summarised by the local LLM only unless allow_cloud=True (#468).
+    """
     tags = tags or []
     now = datetime.now(UTC).isoformat()
 
@@ -166,7 +171,9 @@ def ingest_arxiv(url: str, tags: list[str] | None = None) -> None:
                 raise ValueError(
                     f"本文を抽出できませんでした (HTML から記事本文が見つからない): {strip_url(url)}"
                 )
-        distilled = distill_webpage(body)
+        # 署名付き (query) / userinfo 付き URL の本文は Anthropic に送らない。fragment のみなら公開扱い
+        local_only = has_secret_part(url) and not allow_cloud
+        distilled = distill_webpage(body, local_only=local_only)
         uid = make_id(url)
         points = [
             {
