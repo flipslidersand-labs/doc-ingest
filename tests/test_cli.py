@@ -453,6 +453,16 @@ class TestIngestRuntimeFailures:
             result = CliRunner().invoke(main, ["pdf", "https://example.com/a.pdf"])
             self._check(result, expected)
 
+    def test_bare_request_error_multiline_is_folded(self, mocker):
+        import httpx
+
+        mocker.patch("cli.assert_safe_url")
+        err = httpx.ConnectError("refused\nsecond line\r\n\tthird")
+        mocker.patch("cli.ingest_arxiv", side_effect=err)
+        result = CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
+        assert result.exit_code == 1
+        assert result.output.splitlines() == ["Error: ConnectError: refused second line third"]
+
     def test_verbose_logs_traceback_at_debug(self, mocker, caplog):
         import logging
 
@@ -885,7 +895,7 @@ class TestQdrantFailures:
             "Error: Qdrant error: ConnectError: refused second line third"
         ]
 
-    @pytest.mark.parametrize("reason", [None, ""])
+    @pytest.mark.parametrize("reason", [None, "", "   ", "\t\n"])
     @pytest.mark.parametrize(
         ("target", "args"),
         [("core.qdrant.search", ["search", "q"]), ("core.qdrant.list_collections", ["list"])],
