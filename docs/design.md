@@ -168,7 +168,7 @@ Qdrant、HTTP 埋め込みサービス(`EMBED_URL`、任意で `EMBED_FALLBACK_U
 
 ### 主要な制約と理由
 
-- **非公開ソースは Anthropic に送らない**: `design` / `notes` は `local_only=True`。ローカル PDF と、query(署名付き)または userinfo 付きの PDF URL も `--allow-cloud` が無い限りローカルのみ。 `arxiv` コマンドのブログ経路も同様に、query または userinfo 付き URL の本文はローカルのみ(#468。現状 CLI から解除するフラグは無く、`ingest_arxiv(allow_cloud=True)` のみ)。
+- **非公開ソースは Anthropic に送らない**: `design` / `notes` は `local_only=True`。ローカル PDF と、query(署名付き)または userinfo 付きの PDF URL も `--allow-cloud` が無い限りローカルのみ。`arxiv` コマンドのブログ経路も同様に、query または userinfo 付き URL の本文はローカルのみ(#468。`arxiv --allow-cloud` で解除)。
 - **要約に失敗した生テキストを埋め込まない**: 失敗したチャンクはスキップ(`DistillError`)。ただし `external` は設計上、公開ドキュメントの生チャンクをそのまま埋め込む。
 - **取り込んだ文書は信頼しない**: `<document>` で囲み、中の指示に従わないよう明記する(完全な防御ではない)。`trust` を point に保存し検索で表示する。
 - **パス検査**: `core/path_guard.py` は `design` / `notes` の FILE 引数を `DOC_INGEST_BASE_DIR`(既定は cwd)配下に制限する。`pdf` には適用されない。パイプライン内では symlink やリポ外に解決されるファイルは読まず、その point を削除する(`escapes_repo`)。
