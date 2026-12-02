@@ -61,7 +61,8 @@ def _runtime_failures():
     except UnexpectedResponse as exc:
         # str(exc) はレスポンス本文を含む。状態コードと理由だけ出す (#449)。
         _log.debug("qdrant failed", exc_info=True)
-        status = " ".join(str(p) for p in (exc.status_code, exc.reason_phrase) if p)
+        reason = str(exc.reason_phrase or "").strip()
+        status = " ".join(str(p) for p in (exc.status_code, reason) if p)
         raise click.ClickException(_clean(redact_urls(f"Qdrant error: HTTP {status}"))) from exc
     except ResponseHandlingException as exc:
         _log.debug("qdrant failed", exc_info=True)
@@ -76,6 +77,7 @@ def _runtime_failures():
         message = redact_urls(exc)
         if isinstance(exc, (httpx.RequestError, ET.ParseError)):
             message = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+            message = " ".join(_clean(message).split())
         raise click.ClickException(_clean(message)) from exc
 
 
