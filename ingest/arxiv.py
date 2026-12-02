@@ -14,7 +14,7 @@ from core.pdf_text import extract_pdf_text
 from core.qdrant import upsert
 from core.redact import redact_urls
 from core.schema import Collection
-from core.url_guard import assert_safe_url, safe_download, safe_get, strip_url
+from core.url_guard import assert_safe_url, has_secret_part, safe_download, safe_get, strip_url
 
 _log = logging.getLogger(__name__)
 
@@ -34,18 +34,23 @@ _TEXTUAL_APP_TYPES = {
 _ARXIV_ID_RE = re.compile(r"^\d{4}\.\d{4,5}(v\d+)?$")
 
 
-def _is_textual(content_type: str, content: bytes = b"") -> bool:
+def _is_octet_stream(content_type: str) -> bool:
+    return content_type.split(";")[0].strip().lower() == "application/octet-stream"
+
+
+def _is_textual(content_type: str, content: bytes) -> bool:
     """False for a declared binary Content-Type (pdf, image, zip, ...).
 
     A missing Content-Type is allowed: the body is then judged on its text alone.
     ``application/octet-stream`` is allowed only when *content* is strictly valid UTF-8
-    without NUL bytes (sites that serve docs or specs with a generic type).
+    without NUL bytes and does not start with %PDF- (sites that serve docs or specs with
+    a generic type). *content* is required so the check cannot fail open.
     """
     ct = content_type.split(";")[0].strip().lower()
     if not ct or ct.startswith("text/"):
         return True
     if ct == "application/octet-stream":
-        if b"\x00" in content:
+        if b"\x00" in content or content.startswith(b"%PDF-"):
             return False
         try:
             content.decode("utf-8")
@@ -120,7 +125,12 @@ def _fetch_pdf_text(arxiv_id: str) -> str:
         return ""
 
 
-def ingest_arxiv(url: str, tags: list[str] | None = None) -> None:
+def ingest_arxiv(url: str, tags: list[str] | None = None, allow_cloud: bool = False) -> None:
+    """Ingest an arxiv paper or tech blog post.
+
+    A blog URL carrying a query (signed-URL token) or userinfo is private, like in ingest_pdf:
+    it is summarised by the local LLM only unless allow_cloud=True (#468).
+    """
     tags = tags or []
     now = datetime.now(UTC).isoformat()
 
@@ -156,7 +166,8 @@ def ingest_arxiv(url: str, tags: list[str] | None = None) -> None:
             raise ValueError(
                 f"本文がテキストではない応答です (Content-Type: {ctype}): {strip_url(url)}"
             )
-        body = resp.text
+        # octet-stream was judged as UTF-8, so decode it the same way (ignore any charset)
+        body = resp.content.decode("utf-8") if _is_octet_stream(ctype) else resp.text
         if not body.strip():
             raise ValueError(f"本文が空の応答です: {strip_url(url)}")
         if looks_like_html(resp.headers.get("content-type", ""), body):
@@ -166,7 +177,9 @@ def ingest_arxiv(url: str, tags: list[str] | None = None) -> None:
                 raise ValueError(
                     f"本文を抽出できませんでした (HTML から記事本文が見つからない): {strip_url(url)}"
                 )
-        distilled = distill_webpage(body)
+        # 署名付き (query) / userinfo 付き URL の本文は Anthropic に送らない。fragment のみなら公開扱い
+        local_only = has_secret_part(url) and not allow_cloud
+        distilled = distill_webpage(body, local_only=local_only)
         uid = make_id(url)
         points = [
             {
