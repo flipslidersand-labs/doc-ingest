@@ -222,7 +222,16 @@ class TestArxivCommand:
         mocker.patch("cli.assert_safe_url")
         mock_ingest = mocker.patch("cli.ingest_arxiv")
         CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
-        mock_ingest.assert_called_once_with("https://arxiv.org/abs/1706.03762", tags=[])
+        mock_ingest.assert_called_once_with(
+            "https://arxiv.org/abs/1706.03762", tags=[], allow_cloud=False
+        )
+
+    def test_arxiv_allow_cloud_flag_is_opt_in(self, mocker):
+        mocker.patch("cli.assert_safe_url")
+        mock_ingest = mocker.patch("cli.ingest_arxiv")
+        url = "https://example.com/blog?sig=x"
+        CliRunner().invoke(main, ["arxiv", url, "--allow-cloud"])
+        mock_ingest.assert_called_once_with(url, tags=[], allow_cloud=True)
 
     def test_arxiv_value_error_is_a_clear_message_not_a_traceback(self, mocker):
         mocker.patch("cli.assert_safe_url")
@@ -257,7 +266,9 @@ class TestArxivCommand:
         mocker.patch("cli.assert_safe_url")
         mock_ingest = mocker.patch("cli.ingest_arxiv")
         CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762", "--tags", "ml,nlp"])
-        mock_ingest.assert_called_once_with("https://arxiv.org/abs/1706.03762", tags=["ml", "nlp"])
+        mock_ingest.assert_called_once_with(
+            "https://arxiv.org/abs/1706.03762", tags=["ml", "nlp"], allow_cloud=False
+        )
 
 
 class TestArxivValidation:
@@ -452,6 +463,16 @@ class TestIngestRuntimeFailures:
             mocker.patch("ingest.pdf.ingest_pdf", side_effect=exc)
             result = CliRunner().invoke(main, ["pdf", "https://example.com/a.pdf"])
             self._check(result, expected)
+
+    def test_bare_request_error_multiline_is_folded(self, mocker):
+        import httpx
+
+        mocker.patch("cli.assert_safe_url")
+        err = httpx.ConnectError("refused\nsecond line\r\n\tthird")
+        mocker.patch("cli.ingest_arxiv", side_effect=err)
+        result = CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
+        assert result.exit_code == 1
+        assert result.output.splitlines() == ["Error: ConnectError: refused second line third"]
 
     def test_verbose_logs_traceback_at_debug(self, mocker, caplog):
         import logging
@@ -885,7 +906,7 @@ class TestQdrantFailures:
             "Error: Qdrant error: ConnectError: refused second line third"
         ]
 
-    @pytest.mark.parametrize("reason", [None, ""])
+    @pytest.mark.parametrize("reason", [None, "", "   ", "\t\n"])
     @pytest.mark.parametrize(
         ("target", "args"),
         [("core.qdrant.search", ["search", "q"]), ("core.qdrant.list_collections", ["list"])],

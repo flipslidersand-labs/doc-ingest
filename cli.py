@@ -61,7 +61,8 @@ def _runtime_failures():
     except UnexpectedResponse as exc:
         # str(exc) はレスポンス本文を含む。状態コードと理由だけ出す (#449)。
         _log.debug("qdrant failed", exc_info=True)
-        status = " ".join(str(p) for p in (exc.status_code, exc.reason_phrase) if p)
+        reason = str(exc.reason_phrase or "").strip()
+        status = " ".join(str(p) for p in (exc.status_code, reason) if p)
         raise click.ClickException(_clean(redact_urls(f"Qdrant error: HTTP {status}"))) from exc
     except ResponseHandlingException as exc:
         _log.debug("qdrant failed", exc_info=True)
@@ -76,6 +77,7 @@ def _runtime_failures():
         message = redact_urls(exc)
         if isinstance(exc, (httpx.RequestError, ET.ParseError)):
             message = f"{type(exc).__name__}: {message}" if message else type(exc).__name__
+            message = " ".join(_clean(message).split())
         raise click.ClickException(_clean(message)) from exc
 
 
@@ -103,7 +105,13 @@ def main(verbose: bool):
 @main.command()
 @click.argument("url")
 @click.option("--tags", default="", help="Comma-separated project tags (e.g. forge,fluxion)")
-def arxiv(url: str, tags: str):
+@click.option(
+    "--allow-cloud",
+    is_flag=True,
+    help="Allow summarising a blog URL with a query or userinfo with Anthropic "
+    "when the local LLM fails (default: local only)",
+)
+def arxiv(url: str, tags: str, allow_cloud: bool):
     """Ingest an arxiv paper or tech blog post."""
     try:
         with _runtime_failures():  # 名前解決の失敗 (ResolveError) は終了コード 1 の 1 行 (#420)
@@ -113,7 +121,7 @@ def arxiv(url: str, tags: str):
     tag_list = [t.strip() for t in tags.split(",") if t.strip()]
     try:
         with _runtime_failures():
-            ingest_arxiv(url, tags=tag_list)
+            ingest_arxiv(url, tags=tag_list, allow_cloud=allow_cloud)
     except ValueError as exc:  # 不正な arXiv ID・論文が見つからない・本文を抽出できない
         raise click.ClickException(_clean(redact_urls(exc))) from exc
     except httpx.HTTPStatusError as exc:  # str(exc) は query 付きの URL を含むので伏せて出す

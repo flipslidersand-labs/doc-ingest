@@ -740,3 +740,63 @@ class TestHardening317:
         ingest_arxiv("https://example.com/post?sig=SECRET#x")
 
         assert upsert.call_args[0][1][0]["source_url"] == "https://example.com/post"
+
+
+class TestBlogPrivateUrlIsLocalOnly:
+    """#468: query / userinfo 付きのブログ URL は非公開扱い。Anthropic に送らない。"""
+
+    @pytest.fixture(autouse=True)
+    def _hermetic(self, mocker):
+        mocker.patch("ingest.arxiv.assert_safe_url")
+        resp = mocker.Mock(text="plain body", headers={"content-type": "text/plain"})
+        resp.content = b"plain body"
+        mocker.patch("ingest.arxiv.safe_get", return_value=resp)
+        self.web = mocker.patch("ingest.arxiv.distill_webpage", return_value="d")
+        mocker.patch("ingest.arxiv.upsert")
+
+    @pytest.mark.parametrize(
+        "url",
+        [
+            "https://example.com/post?sig=SECRET",
+            "https://user:pw@example.com/post",
+            "https://example.com/post?sig=SECRET#frag",
+        ],
+    )
+    def test_signed_or_credentialed_blog_url_is_local_only(self, url):
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv(url)
+        assert self.web.call_args.kwargs["local_only"] is True
+
+    def test_plain_blog_url_may_use_anthropic(self):
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv("https://example.com/post#frag")
+        assert self.web.call_args.kwargs["local_only"] is False
+
+    def test_allow_cloud_opts_a_signed_blog_url_in(self):
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv("https://example.com/post?sig=SECRET", allow_cloud=True)
+        assert self.web.call_args.kwargs["local_only"] is False
+
+
+def test_signed_blog_url_never_calls_anthropic_when_local_llm_fails(mocker):
+    """署名付き URL でローカル LLM が失敗しても Anthropic を呼ばず DistillError になる。"""
+    from core import distiller
+    from ingest.arxiv import ingest_arxiv
+    from tests.conftest import override_settings
+
+    mocker.patch("ingest.arxiv.assert_safe_url")
+    resp = mocker.Mock(text="plain body", headers={"content-type": "text/plain"})
+    resp.content = b"plain body"
+    mocker.patch("ingest.arxiv.safe_get", return_value=resp)
+    upsert = mocker.patch("ingest.arxiv.upsert")
+    mocker.patch("urllib.request.urlopen", side_effect=OSError("refused"))
+    override_settings(anthropic_api_key="sk-fake")
+    anth = mocker.patch.object(distiller, "_anthropic", return_value="LEAKED")
+
+    with pytest.raises(distiller.DistillError):
+        ingest_arxiv("https://example.com/post?sig=SECRET")
+    anth.assert_not_called()
+    upsert.assert_not_called()
