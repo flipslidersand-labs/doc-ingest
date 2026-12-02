@@ -781,6 +781,39 @@ class TestBlogPrivateUrlIsLocalOnly:
         assert self.web.call_args.kwargs["local_only"] is False
 
 
+class TestBlogRedirectToSignedUrl:
+    """#481: 素の URL が署名付き URL へリダイレクトしたら、本文は非公開扱い。"""
+
+    SIGNED = "https://bucket.example/doc?X-Amz-Signature=SECRET"
+
+    @pytest.fixture(autouse=True)
+    def _hermetic(self, mocker):
+        mocker.patch("ingest.arxiv.assert_safe_url")
+        resp = mocker.Mock(text="plain body", headers={"content-type": "text/plain"})
+        resp.content = b"plain body"
+
+        def fake_get(url, *, hops=None, **kw):
+            if hops is not None:
+                hops.append(self.SIGNED)
+            return resp
+
+        mocker.patch("ingest.arxiv.safe_get", side_effect=fake_get)
+        self.web = mocker.patch("ingest.arxiv.distill_webpage", return_value="d")
+        mocker.patch("ingest.arxiv.upsert")
+
+    def test_redirect_to_signed_url_is_local_only(self):
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv("https://example.com/post")
+        assert self.web.call_args.kwargs["local_only"] is True
+
+    def test_allow_cloud_opts_in(self):
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv("https://example.com/post", allow_cloud=True)
+        assert self.web.call_args.kwargs["local_only"] is False
+
+
 def test_signed_blog_url_never_calls_anthropic_when_local_llm_fails(mocker):
     """署名付き URL でローカル LLM が失敗しても Anthropic を呼ばず DistillError になる。"""
     from core import distiller

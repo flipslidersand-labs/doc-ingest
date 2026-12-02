@@ -159,7 +159,8 @@ def ingest_arxiv(url: str, tags: list[str] | None = None, allow_cloud: bool = Fa
         # tech blog — validate before fetching to prevent SSRF; safe_get re-validates every
         # redirect hop (httpx.get does not follow redirects, so a 301 to the canonical URL failed)
         assert_safe_url(url)
-        resp = safe_get(url, timeout=30)
+        hops: list[str] = []
+        resp = safe_get(url, timeout=30, hops=hops)
         resp.raise_for_status()
         ctype = resp.headers.get("content-type", "")
         if not _is_textual(ctype, resp.content):
@@ -178,7 +179,9 @@ def ingest_arxiv(url: str, tags: list[str] | None = None, allow_cloud: bool = Fa
                     f"本文を抽出できませんでした (HTML から記事本文が見つからない): {strip_url(url)}"
                 )
         # 署名付き (query) / userinfo 付き URL の本文は Anthropic に送らない。fragment のみなら公開扱い
-        local_only = has_secret_part(url) and not allow_cloud
+        # リダイレクト先が署名付き URL なら、入力 URL が素でも同様 (#481)
+        secret = has_secret_part(url) or any(has_secret_part(h) for h in hops)
+        local_only = secret and not allow_cloud
         distilled = distill_webpage(body, local_only=local_only)
         uid = make_id(url)
         points = [
