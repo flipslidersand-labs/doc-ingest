@@ -34,18 +34,23 @@ _TEXTUAL_APP_TYPES = {
 _ARXIV_ID_RE = re.compile(r"^\d{4}\.\d{4,5}(v\d+)?$")
 
 
-def _is_textual(content_type: str, content: bytes = b"") -> bool:
+def _is_octet_stream(content_type: str) -> bool:
+    return content_type.split(";")[0].strip().lower() == "application/octet-stream"
+
+
+def _is_textual(content_type: str, content: bytes) -> bool:
     """False for a declared binary Content-Type (pdf, image, zip, ...).
 
     A missing Content-Type is allowed: the body is then judged on its text alone.
     ``application/octet-stream`` is allowed only when *content* is strictly valid UTF-8
-    without NUL bytes (sites that serve docs or specs with a generic type).
+    without NUL bytes and does not start with %PDF- (sites that serve docs or specs with
+    a generic type). *content* is required so the check cannot fail open.
     """
     ct = content_type.split(";")[0].strip().lower()
     if not ct or ct.startswith("text/"):
         return True
     if ct == "application/octet-stream":
-        if b"\x00" in content:
+        if b"\x00" in content or content.startswith(b"%PDF-"):
             return False
         try:
             content.decode("utf-8")
@@ -161,7 +166,8 @@ def ingest_arxiv(url: str, tags: list[str] | None = None, allow_cloud: bool = Fa
             raise ValueError(
                 f"本文がテキストではない応答です (Content-Type: {ctype}): {strip_url(url)}"
             )
-        body = resp.text
+        # octet-stream was judged as UTF-8, so decode it the same way (ignore any charset)
+        body = resp.content.decode("utf-8") if _is_octet_stream(ctype) else resp.text
         if not body.strip():
             raise ValueError(f"本文が空の応答です: {strip_url(url)}")
         if looks_like_html(resp.headers.get("content-type", ""), body):
