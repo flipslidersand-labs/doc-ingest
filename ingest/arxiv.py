@@ -14,8 +14,7 @@ from core.pdf_text import extract_pdf_text
 from core.qdrant import upsert
 from core.redact import redact_urls
 from core.schema import Collection
-from core.url_guard import assert_safe_url, safe_download, safe_get, strip_url
-from ingest.pdf import _has_secret_part
+from core.url_guard import assert_safe_url, has_secret_part, safe_download, safe_get, strip_url
 
 _log = logging.getLogger(__name__)
 
@@ -173,7 +172,7 @@ def ingest_arxiv(url: str, tags: list[str] | None = None, allow_cloud: bool = Fa
                     f"本文を抽出できませんでした (HTML から記事本文が見つからない): {strip_url(url)}"
                 )
         # 署名付き (query) / userinfo 付き URL の本文は Anthropic に送らない。fragment のみなら公開扱い
-        local_only = _has_secret_part(url) and not allow_cloud
+        local_only = has_secret_part(url) and not allow_cloud
         distilled = distill_webpage(body, local_only=local_only)
         uid = make_id(url)
         points = [

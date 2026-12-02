@@ -21,6 +21,12 @@ _T = TypeVar("_T")
 _NAT64 = (ipaddress.ip_network("64:ff9b::/96"), ipaddress.ip_network("64:ff9b:1::/48"))
 
 
+def has_secret_part(url: str) -> bool:
+    """True when the URL has a query or userinfo (``strip_url`` drops both as secrets)."""
+    u = urlsplit(url)
+    return bool(u.query) or "@" in u.netloc
+
+
 def strip_url(url: str) -> str:
     """Drop userinfo, query and fragment (credentials, signed-URL tokens) before logging or storing.
 
