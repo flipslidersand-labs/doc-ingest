@@ -40,7 +40,7 @@ class TestChunkMarkdown:
         md = "## Tiny\nhi\n\n## Real\n" + "a " * 30
         chunks = chunk_markdown(md)
         assert len(chunks) == 1
-        assert chunks[0]["section"] == "Tiny"
+        assert chunks[0]["section"] == "Real"  # #476: 本文の主な節の見出し
         assert chunks[0]["text"].startswith("Tiny\nhi") and "Real" in chunks[0]["text"]
 
     def test_single_line_heading_no_slice_bug(self):
@@ -433,6 +433,23 @@ class TestChunkMarkdownKeepsShortSections:
         assert len(chunks) == 2
         assert chunks[1]["text"] == "Status\nAccepted"
         assert [c["chunk_index"] for c in chunks] == [0, 1]
+
+    def test_merge_into_previous_chunk_at_exact_limit_boundary(self):
+        # #476: 結合後がちょうど上限なら結合し、1 token でも超えれば結合しない
+        md = f"## A\n{self.LONG}\n\n## Status\nAccepted\n"
+        merged = f"A\n{self.LONG}".strip() + "\n\n" + "Status\nAccepted"
+        exact = _count_tokens(merged)
+        chunks = chunk_markdown(md, max_section_tokens=exact)
+        assert len(chunks) == 1 and chunks[0]["text"] == merged
+        assert len(chunk_markdown(md, max_section_tokens=exact - 1)) == 2
+
+    def test_merge_leading_section_at_exact_limit_boundary(self):
+        md = f"## Status\nAccepted\n\n## B\n{self.LONG}\n"
+        merged = "Status\nAccepted\n\n" + f"B\n{self.LONG}".strip()
+        exact = _count_tokens(merged)
+        chunks = chunk_markdown(md, max_section_tokens=exact)
+        assert len(chunks) == 1 and chunks[0]["section"] == "B"
+        assert len(chunk_markdown(md, max_section_tokens=exact - 1)) == 2
 
     def test_short_tail_of_split_section_is_kept(self):
         chunks = chunk_markdown("## S\n" + "x " * 105, max_section_tokens=100)
