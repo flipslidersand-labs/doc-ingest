@@ -14,8 +14,6 @@ _log = logging.getLogger(__name__)
 MAX_SECTION_TOKENS = 400
 MIN_CHUNK_TOKENS = 10  # これ未満のチャンクは単独にしない(先頭は結合、末尾は直前に結合か残す)
 
-_MIN_CHUNK_TOKENS = MIN_CHUNK_TOKENS
-
 _enc = tiktoken.get_encoding("cl100k_base")
 
 
@@ -141,11 +139,11 @@ def chunk_text(text: str, chunk_tokens: int = 200) -> list[dict]:
         # 単独だと 10 token 未満で捨てられる(末尾)か、ノイズの点になる(先頭)。
         # 結合しても超過は 10 token 未満で、512 に対する余裕(上限 400)に収まる。
         total = size + sep + t
-        tiny = size < _MIN_CHUNK_TOKENS or t < _MIN_CHUNK_TOKENS
+        tiny = size < MIN_CHUNK_TOKENS or t < MIN_CHUNK_TOKENS
         if (
             current
             and total > MAX_SECTION_TOKENS
-            and not (tiny and total <= MAX_SECTION_TOKENS + _MIN_CHUNK_TOKENS)
+            and not (tiny and total <= MAX_SECTION_TOKENS + MIN_CHUNK_TOKENS)
         ):
             chunks.append({"text": "\n\n".join(current), "section": "", "chunk_index": idx})
             idx += 1
@@ -159,7 +157,7 @@ def chunk_text(text: str, chunk_tokens: int = 200) -> list[dict]:
             current, size = [], 0
     if current:
         body = "\n\n".join(current)
-        if _count_tokens(body) >= _MIN_CHUNK_TOKENS:
+        if _count_tokens(body) >= MIN_CHUNK_TOKENS:
             chunks.append({"text": body, "section": "", "chunk_index": idx})
         elif chunks and _has_content(body):
             # 末尾の短い段落(「以上」・署名など)を捨てない (#366)。直前のチャンクに収まるなら
@@ -231,7 +229,7 @@ def chunk_markdown(text: str, max_section_tokens: int = MAX_SECTION_TOKENS) -> l
             else _split_by_tokens(body, max_section_tokens)
         )
         for piece in pieces:
-            if _count_tokens(piece) < _MIN_CHUNK_TOKENS:
+            if _count_tokens(piece) < MIN_CHUNK_TOKENS:
                 if not _has_content(piece):
                     continue
                 if chunks and not lead:
@@ -250,9 +248,8 @@ def chunk_markdown(text: str, max_section_tokens: int = MAX_SECTION_TOKENS) -> l
             if lead:
                 merged = "\n\n".join([*lead, piece])
                 if _count_tokens(merged) <= max_section_tokens:
-                    chunks.append(
-                        {"text": merged, "section": lead_heading, "chunk_index": len(chunks)}
-                    )
+                    # 本文の主な節の見出しを section にする (短い先頭節の見出しではなく)
+                    chunks.append({"text": merged, "section": heading, "chunk_index": len(chunks)})
                     lead = []
                     continue
                 flush_lead()
