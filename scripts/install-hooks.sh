@@ -32,28 +32,31 @@ read -r -d '' SNIPPET << 'SNIPPET' || true
 # doc-ingest-hook
 _DOC_INGEST_DEFAULT=__DOC_INGEST_ROOT__
 _DOC_INGEST_DIR="${DOC_INGEST_DIR:-$_DOC_INGEST_DEFAULT}"
-if [ -f "$_DOC_INGEST_DIR/.env" ]; then
-  while IFS= read -r _line || [ -n "$_line" ]; do
-    case "$_line" in
-      ''|'#'*) continue ;;
-    esac
-    if printf '%s\n' "$_line" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*='; then
-      _k="${_line%%=*}"
-      _v="${_line#*=}"
-      # strip one pair of matching surrounding quotes (python-dotenv does not override
-      # existing env vars, so a leftover quote would win). Never eval the value.
-      case "$_v" in
-        \"?*\") _v="${_v#\"}"; _v="${_v%\"}" ;;
-        \'?*\') _v="${_v#\'}"; _v="${_v%\'}" ;;
-        \"\"|\'\') _v="" ;;
-      esac
-      export "$_k=$_v"
-    fi
-  done < "$_DOC_INGEST_DIR/.env"
-fi
 _di_err="$(mktemp "${TMPDIR:-/tmp}/doc-ingest-hook.XXXXXX" 2>/dev/null)" || _di_err=/dev/null
 _di_rc=0
-PYTHONPATH="$_DOC_INGEST_DIR" "$_DOC_INGEST_DIR/.venv/bin/doc-ingest" design 2>"$_di_err" || _di_rc=$?
+# #494: .env is parsed and exported only inside this subshell, so its keys never reach later hook code.
+(
+  if [ -f "$_DOC_INGEST_DIR/.env" ]; then
+    while IFS= read -r _line || [ -n "$_line" ]; do
+      case "$_line" in
+        ''|'#'*) continue ;;
+      esac
+      if printf '%s\n' "$_line" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*='; then
+        _k="${_line%%=*}"
+        _v="${_line#*=}"
+        # quoted value: keep what is inside the first matching pair (drops a trailing comment);
+        # unquoted: drop a trailing " # comment". Never eval the value.
+        case "$_v" in
+          \"*\"*) _v="${_v#\"}"; _v="${_v%%\"*}" ;;
+          \'*\'*) _v="${_v#\'}"; _v="${_v%%\'*}" ;;
+          *) _v="${_v%%[[:space:]]#*}"; while [ "${_v%[[:space:]]}" != "$_v" ]; do _v="${_v%[[:space:]]}"; done ;;
+        esac
+        export "$_k=$_v"
+      fi
+    done < "$_DOC_INGEST_DIR/.env"
+  fi
+  PYTHONPATH="$_DOC_INGEST_DIR" "$_DOC_INGEST_DIR/.venv/bin/doc-ingest" design 2>"$_di_err"
+) || _di_rc=$?
 if [ "$_di_rc" -ne 0 ]; then
   (
     umask 077
