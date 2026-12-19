@@ -308,3 +308,12 @@ def test_float_and_int_accept_the_same_spellings_as_before():
     s = load_settings({"EMBED_TIMEOUT": "180", "LOCAL_LLM_TIMEOUT": "1e2", "EMBED_BATCH": " 3 "})
     assert (s.embed_timeout, s.local_llm_timeout, s.embed_batch) == (180.0, 100.0, 3)
     assert type(s.embed_timeout) is float
+
+
+def test_env_none_loads_the_checkout_dotenv_regardless_of_cwd(monkeypatch):
+    # #510: the post-commit hook runs with cwd = the committed repo; .env must still be
+    # DOC_INGEST_DIR/.env (the dir above core/), not whatever find_dotenv() walks to.
+    seen = {}
+    monkeypatch.setattr(config, "load_dotenv", lambda *a, **k: seen.update(k))
+    load_settings()
+    assert seen["dotenv_path"] == config.Path(config.__file__).resolve().parent.parent / ".env"
