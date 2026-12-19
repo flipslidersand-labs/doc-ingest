@@ -76,6 +76,57 @@ class TestRenderRejectsSecretUrl:
         assert "pw" not in caplog.text
 
 
+PATH_TOKEN_URLS = [
+    "https://host/index.php/s/AbCdEfGh1234567/download",  # gitleaks:allow
+    f"https://example.com/files/{TOKEN}/p.pdf",
+    f"https://example.com/share/{TOKEN}/post",
+]
+
+
+class TestPathTokenIsRedactedInLogs:
+    @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
+    def test_log_url_hides_path(self, url):
+        from core.url_guard import log_url
+
+        out = log_url(url)
+        assert out.startswith(url.split("/")[0] + "//" + url.split("/")[2])
+        assert "AbCdEfGh1234567" not in out  # gitleaks:allow
+        assert TOKEN not in out
+
+    def test_log_url_public_unchanged(self):
+        from core.url_guard import log_url, strip_url
+
+        for url in ["https://example.com/docs/page?x=1", "https://example.com/blog/intro-3-5"]:
+            assert log_url(url) == strip_url(url)
+
+    @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
+    def test_render_rejection_log(self, mocker, caplog, url):
+        mocker.patch("ingest.external.assert_safe_url")
+        mocker.patch("ingest.external._fetch_with_retry")
+        from ingest.external import _fetch_source
+
+        with caplog.at_level(logging.DEBUG, logger="ingest.external"):
+            _fetch_source({"url": url, "render": True}, force=False, now="n")
+
+        assert caplog.text
+        assert TOKEN not in caplog.text
+        assert "AbCdEfGh1234567" not in caplog.text  # gitleaks:allow
+
+    @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
+    def test_fetch_failure_log(self, mocker, caplog, url):
+        mocker.patch("ingest.external.assert_safe_url")
+        mocker.patch("ingest.external._fetch_with_retry", return_value=None)
+        from ingest.external import _fetch_source
+
+        with caplog.at_level(logging.DEBUG, logger="ingest.external"):
+            result = _fetch_source({"url": url}, force=False, now="n")
+
+        assert result.status == "failed"
+        assert caplog.text
+        assert TOKEN not in caplog.text
+        assert "AbCdEfGh1234567" not in caplog.text  # gitleaks:allow
+
+
 class TestPathTokenIsLocalOnly:
     def test_pdf_url(self, mocker):
         mocker.patch("ingest.pdf.safe_download")

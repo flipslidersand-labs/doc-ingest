@@ -83,6 +83,18 @@ def strip_url(url: str) -> str:
     return urlunsplit((u.scheme, u.netloc.rpartition("@")[2], u.path, "", ""))
 
 
+def log_url(url: str) -> str:
+    """``strip_url`` for log lines, with the path replaced by ``/<redacted>`` when it carries a token.
+
+    A public URL is shown exactly as ``strip_url`` shows it. Display only, like ``strip_url``.
+    """
+    shown = strip_url(url)
+    if not has_token_path(shown):
+        return shown
+    u = urlsplit(shown)
+    return urlunsplit((u.scheme, u.netloc, "/<redacted>", "", ""))
+
+
 def describe_http_error(exc: httpx.HTTPStatusError) -> str:
     """One-line text for an HTTP status error with the URL's query and fragment dropped.
 
