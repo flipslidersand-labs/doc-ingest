@@ -12,17 +12,28 @@ def extract_pdf_text(source: Path | bytes, limit: int | None = None) -> str:
     ``limit`` を渡すと、その文字数に届いた時点でページ読みを止め、``limit`` 文字に切り詰める。
     例外時も含め、document は必ず close される。
     """
-    if isinstance(source, bytes):
-        doc = pymupdf.open(stream=source, filetype="pdf")
-    else:
-        doc = pymupdf.open(str(source), filetype="pdf")
+    try:
+        if isinstance(source, bytes):
+            doc = pymupdf.open(stream=source, filetype="pdf")
+        else:
+            doc = pymupdf.open(str(source), filetype="pdf")
+    except (RuntimeError, OSError) as e:
+        # 破損・空・PDF でないファイル・ディレクトリ (pymupdf.FileDataError 系は RuntimeError)
+        # 呼び出し側 (cli.py) は ValueError を 1 行のエラーにする。FileNotFoundError は別扱いで通す
+        if isinstance(e, FileNotFoundError | PermissionError):
+            raise
+        reason = " ".join(str(e).split()) or type(e).__name__
+        raise ValueError(f"PDF を開けません: {reason}") from e
     pages: list[str] = []
     n = 0
     with doc:
-        for page in doc:
-            pages.append(page.get_text())
-            n += len(pages[-1]) + 2
-            if limit is not None and n >= limit:
-                break
+        try:
+            for page in doc:
+                pages.append(page.get_text())
+                n += len(pages[-1]) + 2
+                if limit is not None and n >= limit:
+                    break
+        except ValueError as e:  # 暗号化 PDF は "document closed or encrypted" で落ちる
+            raise ValueError(f"PDF を開けません: {' '.join(str(e).split())}") from e
     text = "\n\n".join(pages)
     return text if limit is None else text[:limit]
