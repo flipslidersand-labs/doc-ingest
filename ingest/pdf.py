@@ -12,7 +12,7 @@ from core.ids import make_id
 from core.pdf_text import extract_pdf_text
 from core.qdrant import replace_points
 from core.schema import Collection
-from core.url_guard import has_secret_part, safe_download, strip_url
+from core.url_guard import is_private_url, safe_download, strip_url
 
 _log = logging.getLogger(__name__)
 
@@ -40,7 +40,7 @@ def ingest_pdf(source: str, tags: list[str] | None = None, allow_cloud: bool = F
     doc_key = source  # 識別用 (元の URL / 解決済みパス。point id の元で、query も含む)
     is_url = source.startswith("http")
     # 署名付き URL (query) や userinfo 付きは非公開資料とみなす。fragment のみなら公開扱い
-    private = not is_url or has_secret_part(source)
+    private = not is_url or is_private_url(source)
     local_only = private and not allow_cloud
 
     if is_url:
@@ -51,7 +51,7 @@ def ingest_pdf(source: str, tags: list[str] | None = None, allow_cloud: bool = F
             hops: list[str] = []
             safe_download(source, tmp, hops=hops)
             # リダイレクト先が署名付き URL / userinfo 付きなら、入力 URL が素でも非公開扱い (#424)
-            if any(has_secret_part(h) for h in hops):
+            if any(is_private_url(h) for h in hops):
                 local_only = not allow_cloud
             tmp.flush()
             text = _extract_text_from_path(Path(tmp.name))

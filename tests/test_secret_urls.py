@@ -1,0 +1,149 @@
+"""#491: 秘密を含む URL を Jina・Anthropic・ログに出さない。"""
+
+import logging
+
+import pytest
+
+from core.url_guard import has_token_path, is_private_url
+
+TOKEN = "Xk3j9Zq2LmN8vB4tR7yW"  # gitleaks:allow (テスト用の偽トークン)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        f"https://example.com/s/{TOKEN}/paper.pdf",
+        "https://example.com/share/abc/paper.pdf",
+        "https://example.com/shared/abc",
+        f"https://example.com/files/{TOKEN}/paper.pdf",
+        "https://example.com/dl/0123456789abcdef0123456789abcdef.pdf".replace(".pdf", ""),
+        "https://example.com/paper.pdf?token=SECRET",
+        "https://user:pw@example.com/paper.pdf",
+    ],
+)
+def test_private_urls(url):
+    assert is_private_url(url)
+
+
+@pytest.mark.parametrize(
+    "url",
+    [
+        "https://arxiv.org/pdf/2301.12345v2.pdf",
+        "https://example.com/papers/attention-is-all-you-need-for-everything.pdf",
+        "https://example.com/s",
+        "https://example.com/stats/2024",
+        "https://example.com/post#frag",
+        "https://example.com/abcdefghijklmnopqrstuvwxyz",
+        "https://example.com/12345678901234567890123",
+    ],
+)
+def test_public_urls(url):
+    assert not is_private_url(url)
+
+
+def test_has_token_path_ignores_query():
+    assert not has_token_path("https://example.com/p?token=SECRET")
+
+
+class TestRenderRejectsSecretUrl:
+    @pytest.mark.parametrize(
+        "url",
+        ["https://example.com/p?sig=SECRET", "https://user:pw@example.com/p"],
+    )
+    def test_not_sent_to_jina_and_failed(self, mocker, caplog, url):
+        mocker.patch("ingest.external.assert_safe_url")
+        fetch = mocker.patch("ingest.external._fetch_with_retry")
+        from ingest.external import _fetch_source
+
+        source = {"url": url, "render": True, "type": "external-api"}
+        with caplog.at_level(logging.WARNING, logger="ingest.external"):
+            result = _fetch_source(source, force=False, now="n")
+
+        assert result.status == "failed"
+        fetch.assert_not_called()
+        assert "SECRET" not in caplog.text
+        assert "pw" not in caplog.text
+
+
+class TestPathTokenIsLocalOnly:
+    def test_pdf_url(self, mocker):
+        mocker.patch("ingest.pdf.safe_download")
+        mocker.patch("ingest.pdf._extract_text_from_path", return_value="text " * 50)
+        mocker.patch("ingest.pdf.replace_points")
+        distill = mocker.patch("ingest.pdf.distill_text", return_value="d")
+        from ingest.pdf import ingest_pdf
+
+        ingest_pdf(f"https://example.com/s/{TOKEN}/paper.pdf")
+
+        assert distill.call_count > 0
+        assert all(c.kwargs["local_only"] is True for c in distill.call_args_list)
+
+    def test_blog_url(self, mocker):
+        mocker.patch("ingest.arxiv.assert_safe_url")
+        resp = mocker.Mock(text="plain body", headers={"content-type": "text/plain"})
+        resp.content = b"plain body"
+        mocker.patch("ingest.arxiv.safe_get", return_value=resp)
+        web = mocker.patch("ingest.arxiv.distill_webpage", return_value="d")
+        mocker.patch("ingest.arxiv.upsert")
+        from ingest.arxiv import ingest_arxiv
+
+        ingest_arxiv(f"https://example.com/share/{TOKEN}/post")
+
+        assert web.call_args.kwargs["local_only"] is True
+
+
+def test_pipeline_failure_log_has_no_response_body(mocker, tmp_path, caplog):
+    from core.ingest_pipeline import ingest_markdown_files
+
+    f = tmp_path / "a.md"
+    f.write_text("## S\n" + "content " * 20)
+    body = "secret-response-body https://qdrant.example/c?api-key=SECRET"
+    mocker.patch("core.ingest_pipeline._ingest_one", side_effect=RuntimeError(body))
+
+    with caplog.at_level(logging.WARNING):
+        ingest_markdown_files(
+            [f],
+            collection="col",
+            source_label="label",
+            distill_fn=lambda t: "D",
+            git_sha="sha",
+            now="2026-11-01T00:00:00+00:00",
+        )
+
+    assert "RuntimeError" in caplog.text
+    assert "SECRET" not in caplog.text
+
+
+def test_pipeline_failure_log_has_no_qdrant_response_body(mocker, tmp_path, caplog):
+    from qdrant_client.http.exceptions import UnexpectedResponse
+
+    from core.ingest_pipeline import ingest_markdown_files
+
+    f = tmp_path / "a.md"
+    f.write_text("## S\n" + "content " * 20)
+    exc = UnexpectedResponse(500, "Server Error", b"LEAKED-BODY-TEXT", None)
+    mocker.patch("core.ingest_pipeline._ingest_one", side_effect=exc)
+
+    with caplog.at_level(logging.WARNING):
+        ingest_markdown_files(
+            [f],
+            collection="col",
+            source_label="label",
+            distill_fn=lambda t: "D",
+            git_sha="sha",
+            now="2026-11-01T00:00:00+00:00",
+        )
+
+    assert "UnexpectedResponse" in caplog.text
+    assert "500" in caplog.text
+    assert "LEAKED-BODY-TEXT" not in caplog.text
+
+
+def test_pdf_text_passes_filetype(mocker, tmp_path):
+    opener = mocker.patch("pymupdf.open")
+    opener.return_value.__enter__.return_value = []
+    from core.pdf_text import extract_pdf_text
+
+    extract_pdf_text(tmp_path / "x.pdf")
+
+    assert opener.call_args.kwargs["filetype"] == "pdf"
