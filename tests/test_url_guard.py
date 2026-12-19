@@ -15,6 +15,7 @@ from core.url_guard import (
     MAX_REDIRECTS,
     ResolveError,
     UnsafeURLError,
+    _sniff_html_encoding,
     assert_safe_url,
     safe_download,
     safe_get,
@@ -268,6 +269,58 @@ class TestSafeGet:
             return_value=httpx.Response(200, content=body, headers={"content-type": "text/html"})
         )
         assert safe_get("https://example.com/p").text == "<html>日本</html>"
+
+    @pytest.mark.parametrize("bom", [b"\xff\xfe", b"\xfe\xff"], ids=["utf16-le", "utf16-be"])
+    @respx.mock
+    def test_html_utf16_bom_without_charset(self, bom):
+        codec = "utf-16-le" if bom == b"\xff\xfe" else "utf-16-be"
+        body = bom + "<html>日本語</html>".encode(codec)
+        respx.get("https://example.com/p").mock(
+            return_value=httpx.Response(200, content=body, headers={"content-type": "text/html"})
+        )
+        assert safe_get("https://example.com/p").text == "<html>日本語</html>"
+
+    # Direct tests of the charset sniffing branches (#319, #523)
+    @pytest.mark.parametrize("bom", [b"\xff\xfe", b"\xfe\xff"], ids=["utf16-le", "utf16-be"])
+    def test_sniff_utf16_bom(self, bom):
+        assert _sniff_html_encoding("text/html", bom + b"<\x00h\x00") == "utf-16"
+
+    def test_http_equiv_shift_jis_maps_to_cp932(self):
+        body = (
+            '<html><head><meta http-equiv="Content-Type" '
+            'content="text/html; charset=Shift_JIS"></head><body>日本語</body></html>'
+        ).encode("cp932")
+        assert _sniff_html_encoding("text/html", body) == "cp932"
+
+    def test_meta_beyond_scan_window_is_ignored(self):
+        body = b"<html><head>" + b" " * 5000 + b'<meta charset="Shift_JIS"></head></html>'
+        assert _sniff_html_encoding("text/html", body) is None
+
+    @pytest.mark.parametrize("ctype", ["text/plain", "application/json", ""])
+    def test_non_html_content_type_is_not_sniffed(self, ctype):
+        body = b'\xef\xbb\xbf<meta charset="Shift_JIS">'
+        assert _sniff_html_encoding(ctype, body) is None
+
+    @respx.mock
+    def test_meta_beyond_scan_window_decodes_as_utf8(self):
+        body = (
+            b"<html><head>"
+            + b" " * 5000
+            + b'<meta charset="Shift_JIS"></head>'
+            + "<body>日本語</body></html>".encode()
+        )
+        respx.get("https://example.com/p").mock(
+            return_value=httpx.Response(200, content=body, headers={"content-type": "text/html"})
+        )
+        assert "日本語" in safe_get("https://example.com/p").text
+
+    @respx.mock
+    def test_text_plain_is_not_sniffed(self):
+        body = '<meta charset="Shift_JIS">日本語'.encode()
+        respx.get("https://example.com/p").mock(
+            return_value=httpx.Response(200, content=body, headers={"content-type": "text/plain"})
+        )
+        assert "日本語" in safe_get("https://example.com/p").text
 
     @respx.mock
     def test_redirect_to_safe_host_is_followed(self):
