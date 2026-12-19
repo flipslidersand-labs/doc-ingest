@@ -96,12 +96,13 @@ def log_url(url: str) -> str:
 
 
 def describe_http_error(exc: httpx.HTTPStatusError) -> str:
-    """One-line text for an HTTP status error with the URL's query and fragment dropped.
+    """One-line text for an HTTP status error with the URL shown as ``log_url`` shows it.
 
-    ``str(exc)`` embeds the full request URL, so a signed URL's token would reach stderr / cron logs.
+    ``str(exc)`` embeds the full request URL, so a signed URL's token (query or path) would reach
+    stderr / cron logs.
     """
     resp = exc.response
-    return f"HTTP {resp.status_code} {resp.reason_phrase}: {strip_url(str(exc.request.url))}"
+    return f"HTTP {resp.status_code} {resp.reason_phrase}: {log_url(str(exc.request.url))}"
 
 
 def _blocked_reason(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> str | None:

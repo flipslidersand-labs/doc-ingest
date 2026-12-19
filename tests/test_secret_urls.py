@@ -126,6 +126,20 @@ class TestPathTokenIsRedactedInLogs:
         assert TOKEN not in caplog.text
         assert "AbCdEfGh1234567" not in caplog.text  # gitleaks:allow
 
+    @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
+    def test_http_error_line(self, url):
+        """cli.py prints describe_http_error to stderr / cron logs (#515)."""
+        import httpx
+
+        from core.url_guard import describe_http_error
+
+        req = httpx.Request("GET", url)
+        exc = httpx.HTTPStatusError("boom", request=req, response=httpx.Response(403, request=req))
+        out = describe_http_error(exc)
+        assert out.startswith("HTTP 403 Forbidden: ")
+        assert TOKEN not in out
+        assert "AbCdEfGh1234567" not in out  # gitleaks:allow
+
 
 class TestPathTokenIsRedactedInIngestLogs:
     URL = f"https://example.com/s/{TOKEN}/paper.pdf"
