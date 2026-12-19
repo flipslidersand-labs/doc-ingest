@@ -472,6 +472,72 @@ class TestIdsByPayload:
         assert second_call_kwargs["offset"] == "page2-offset"
 
 
+class TestIdsByDoc:
+    """#520: ids_by_doc が組み立てる Filter 自体を検証する (他テストは関数ごとモックしている)。"""
+
+    @staticmethod
+    def _scroll_filter(monkeypatch):
+        monkeypatch.setattr(q, "_known_collections", {"col"})
+        mock_client = MagicMock()
+        mock_client.scroll.return_value = ([], None)
+        monkeypatch.setattr(q, "_client", mock_client)
+        q.ids_by_doc("col", "repo-1", "docs/a.md", "/abs/docs/a.md")
+        return mock_client.scroll.call_args.kwargs["scroll_filter"]
+
+    def test_filter_has_two_should_clauses_and_no_top_level_must(self, monkeypatch):
+        filt = self._scroll_filter(monkeypatch)
+
+        assert filt.must is None
+        assert len(filt.should) == 2
+
+    def test_first_clause_matches_repo_id_and_rel_path(self, monkeypatch):
+        clause = self._scroll_filter(monkeypatch).should[0]
+
+        assert clause.should is None
+        assert [(c.key, c.match.value) for c in clause.must] == [
+            ("repo_id", "repo-1"),
+            ("rel_path", "docs/a.md"),
+        ]
+
+    def test_second_clause_matches_legacy_file_path_with_empty_repo_id(self, monkeypatch):
+        from qdrant_client.models import FieldCondition, IsEmptyCondition
+
+        clause = self._scroll_filter(monkeypatch).should[1]
+
+        assert clause.should is None
+        file_conds = [c for c in clause.must if isinstance(c, FieldCondition)]
+        empty_conds = [c for c in clause.must if isinstance(c, IsEmptyCondition)]
+        assert len(clause.must) == 2
+        assert [(c.key, c.match.value) for c in file_conds] == [("file_path", "/abs/docs/a.md")]
+        assert [c.is_empty.key for c in empty_conds] == ["repo_id"]
+
+    def test_noop_when_collection_does_not_exist(self, monkeypatch):
+        monkeypatch.setattr(q, "_known_collections", set())
+        mock_client = MagicMock()
+        mock_client.get_collections.return_value.collections = []
+        monkeypatch.setattr(q, "_client", mock_client)
+
+        assert q.ids_by_doc("missing-col", "repo-1", "a.md", "/abs/a.md") == []
+        mock_client.scroll.assert_not_called()
+
+    def test_paginates_across_multiple_pages_over_256(self, monkeypatch):
+        monkeypatch.setattr(q, "_known_collections", {"col"})
+        mock_client = MagicMock()
+        page1 = [SimpleNamespace(id=f"id{i}") for i in range(256)]
+        page2 = [SimpleNamespace(id=f"id{i}") for i in range(256, 300)]
+        mock_client.scroll.side_effect = [(page1, "next-offset"), (page2, None)]
+        monkeypatch.setattr(q, "_client", mock_client)
+
+        ids = q.ids_by_doc("col", "repo-1", "a.md", "/abs/a.md")
+
+        assert len(ids) == 300
+        assert mock_client.scroll.call_count == 2
+        assert mock_client.scroll.call_args_list[1].kwargs["offset"] == "next-offset"
+        # 2 ページ目も同じ filter で引く
+        first, second = (c.kwargs["scroll_filter"] for c in mock_client.scroll.call_args_list)
+        assert first == second
+
+
 class TestDeleteByIds:
     def test_empty_ids_is_early_return_noop(self, monkeypatch):
         mock_client = MagicMock()
