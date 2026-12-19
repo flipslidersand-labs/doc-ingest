@@ -157,7 +157,12 @@ class TestIngestDesignDocs:
 class TestExplicitFile:
     """#264: 手動実行の file 指定経路 (assert_safe_path 経由) の接続点を固定する。"""
 
-    def test_file_goes_through_assert_safe_path_and_skips_changed_files(self, mocker):
+    def test_file_goes_through_assert_safe_path_and_skips_changed_files(
+        self, mocker, tmp_path, monkeypatch
+    ):
+        (tmp_path / "rel").mkdir()
+        (tmp_path / "rel" / "CLAUDE.md").write_text("x")  # 不存在の明示指定は失敗になる (#492)
+        monkeypatch.chdir(tmp_path)
         resolved = Path("/resolved/CLAUDE.md")
         safe = mocker.patch("core.ingest_pipeline.assert_safe_path", return_value=resolved)
         mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")

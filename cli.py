@@ -166,9 +166,14 @@ def notes(file: str | None):
 @main.command()
 @click.option("--force", is_flag=True, help="Skip ETag check and re-ingest all sources")
 @click.option("--dry-run", is_flag=True, help="Show what would be ingested without writing")
-def sync(force: bool, dry_run: bool):
+@click.option(
+    "--prune",
+    is_flag=True,
+    help="Also delete points of URLs no longer in external.yaml (default: keep them)",
+)
+def sync(force: bool, dry_run: bool, prune: bool):
     """Sync external API docs (ETag-based freshness check)."""
-    failed = sync_external(force=force, dry_run=dry_run)
+    failed = sync_external(force=force, dry_run=dry_run, prune=prune)
     if failed:
         raise click.ClickException(f"{failed} source(s) failed (see warnings above)")
 

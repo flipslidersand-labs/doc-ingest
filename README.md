@@ -44,6 +44,7 @@ doc-ingest arxiv "https://example.com/blog/post?token=…" --allow-cloud  # a UR
 doc-ingest sync
 doc-ingest sync --force    # skip ETag check
 doc-ingest sync --dry-run  # preview without writing
+doc-ingest sync --prune    # also delete points of URLs removed from external.yaml
 
 # Ingest a specific design doc manually
 doc-ingest design CLAUDE.md
@@ -176,6 +177,7 @@ doc-ingest arxiv "https://example.com/blog/post?token=…" --allow-cloud  # quer
 doc-ingest sync
 doc-ingest sync --force    # ETag チェックをスキップ
 doc-ingest sync --dry-run  # 書き込まずプレビュー
+doc-ingest sync --prune    # external.yaml から外した URL の point も消す
 
 # 設計ドキュメントを手動取り込み
 doc-ingest design CLAUDE.md
