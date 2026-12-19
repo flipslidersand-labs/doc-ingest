@@ -6,7 +6,7 @@ import pytest
 
 from core.url_guard import has_token_path, is_private_url
 
-TOKEN = "Xk3j9Zq2LmN8vB4tR7yW"
+TOKEN = "Xk3j9Zq2LmN8vB4tR7yW"  # gitleaks:allow (テスト用の偽トークン)
 
 
 @pytest.mark.parametrize(
