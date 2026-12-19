@@ -23,6 +23,8 @@ _client_lock = threading.Lock()
 # Guards against N+1 get_collections() round-trips when syncing N sources.
 _known_collections: set[str] = set()
 _known_collections_lock = threading.Lock()
+# ensure_collection が ingested_at の index まで確認済みの名前 (_known_collections とは別, #508)
+_indexed_collections: set[str] = set()
 
 
 def client() -> QdrantClient:
@@ -49,18 +51,24 @@ def _collection_exists(name: str) -> bool:
 
 def ensure_collection(name: str) -> None:
     with _known_collections_lock:
-        cached = name in _known_collections
-    if cached:
+        done = name in _indexed_collections
+    if done:
         return
-    existed = _collection_exists(name)  # cache miss: fetch from Qdrant and warm the cache
+    # _collection_exists は ids_by_payload 等でも先に呼ばれ、名前だけをキャッシュに入れる。
+    # そのため「存在する」と「index 確認済み」は別に持つ (#508)
+    existed = _collection_exists(name)
     c = client()
     if existed:
         # 作成直後に index 作成だけ失敗した collection を救う。create_payload_index は冪等。
-        # 他ツールの collection でも失敗しうるので、ここでの失敗は警告に留める (#493)
+        # 他ツールの collection でも失敗しうるので、ここでの失敗は警告に留める (#493)。
+        # 失敗時は確認済みにせず、次の呼び出しでまた試す
         try:
             c.create_payload_index(name, "ingested_at", field_schema=PayloadSchemaType.DATETIME)
         except Exception as e:  # noqa: BLE001
             _log.warning("ensure_collection: ingested_at index on %s: %s", name, type(e).__name__)
+        else:
+            with _known_collections_lock:
+                _indexed_collections.add(name)
         return
     try:
         c.create_collection(
@@ -75,10 +83,12 @@ def ensure_collection(name: str) -> None:
             _log.info("ensure_collection: %s already created by another process", name)
         else:
             raise
-    # collection 作成と別に試す。ここで失敗しても次回は「既存」扱いで再試行される (上の分岐)
+    # collection 作成と別に試す。ここで失敗すると index 確認済みにならず、次の呼び出しで
+    # 「既存」扱いの分岐 (上) が index を作り直す
     c.create_payload_index(name, "ingested_at", field_schema=PayloadSchemaType.DATETIME)
     with _known_collections_lock:
         _known_collections.add(name)
+        _indexed_collections.add(name)
 
 
 def upsert(collection: str, points: list[dict[str, Any]]) -> None:
@@ -173,15 +183,26 @@ def _scroll_ids(collection: str, filt) -> list[int]:
     return ids
 
 
-def payload_values(collection: str, key: str) -> set[str]:
-    """Distinct string values of payload[key] over the whole collection (scrolls to exhaustion)."""
+def payload_values(collection: str, key: str, must: dict[str, str] | None = None) -> set[str]:
+    """Distinct string values of payload[key] over the collection (scrolls to exhaustion).
+
+    *must* = {payload key: value} narrows the points to those matching all pairs (#508).
+    """
+    from qdrant_client.models import FieldCondition, Filter, MatchValue
+
     if not _collection_exists(collection):
         return set()
+    filt = (
+        Filter(must=[FieldCondition(key=k, match=MatchValue(value=v)) for k, v in must.items()])
+        if must
+        else None
+    )
     values: set[str] = set()
     offset = None
     while True:
         records, offset = client().scroll(
             collection_name=collection,
+            scroll_filter=filt,
             limit=256,
             offset=offset,
             with_payload=[key],

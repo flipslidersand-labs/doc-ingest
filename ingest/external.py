@@ -348,13 +348,21 @@ def _prune_removed(sources: list, dry_run: bool, summary: _Summary) -> None:
     書く _save_sources で捨てる。
     """
     keep = {strip_url(s["url"]) for s in sources}
-    stale = sorted(payload_values(COLLECTION, "source_url") - keep)
-    for url in stale:
+    try:
+        # 他ツールが同じ collection に書いた point は消さない (source で絞る, #508)
+        stored = payload_values(COLLECTION, "source_url", must={"source": "external-api"})
+    except Exception as e:  # noqa: BLE001 - 一覧の失敗で _finish_sync (保存・通知) を飛ばさない
+        _log.warning("prune list failed → %s: %s", type(e).__name__, redact_urls(e))
+        summary.failed.append("prune")
+        return
+    stale = sorted(stored - keep)
+    for stored_url in stale:
+        url = strip_url(stored_url)  # 表示用。#359 以前の query 付きの値をログに出さない
         if dry_run:
             _log.info("dry-run prune %s (not deleted)", url)
             continue
         try:
-            replace_points(COLLECTION, "source_url", url, [])
+            replace_points(COLLECTION, "source_url", stored_url, [])  # 削除は保存値で一致させる
         except Exception as e:  # noqa: BLE001 - 1 件の失敗で残りの prune を止めない
             _log.warning("prune failed %s → %s: %s", url, type(e).__name__, redact_urls(e))
             summary.failed.append(url)
