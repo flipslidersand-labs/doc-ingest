@@ -5,7 +5,7 @@ core/qdrant.py is the thin vector-DB client that calls embed().
 """
 
 import logging
-from typing import Literal
+from typing import Literal, get_args
 
 from core.config import get_settings
 from core.retry import with_retry
@@ -20,8 +20,8 @@ VECTOR_SIZE = 768  # multilingual-e5-base (core/qdrant.py のコレクション�
 # e5 は文書に "passage: "、検索クエリに "query: " を付けて学習されている。HTTP embedding-svc は
 # mode="index" / "search" でこれを付け替えてから推論する。
 # 文書側 (upsert) は "index"、検索クエリ (search) は "search" (#222: 従来はクエリも "index" だった)。
-_PURPOSES = frozenset({"index", "search"})  # prefix は サーバー側で付くので値は持たない
 Mode = Literal["index", "search"]
+_PURPOSES = frozenset(get_args(Mode))  # prefix は サーバー側で付くので値は持たない
 
 
 class EmbeddingError(RuntimeError):

@@ -32,17 +32,16 @@ def cap_chunks(chunks: list[dict], label: str) -> list[dict]:
     return chunks[:limit]
 
 
+def _encode(text: str) -> list[int]:
+    # 本文中の <|endoftext|> 等は特殊トークンではなく通常の文字列として数える (#395)
+    return _enc.encode(text, disallowed_special=())
+
+
 def _count_tokens(text: str) -> int:
     return len(_encode(text))
 
 
-def count_tokens(text: str) -> int:
-    return _count_tokens(text)
-
-
-def _encode(text: str) -> list[int]:
-    # 本文中の <|endoftext|> 等は特殊トークンではなく通常の文字列として数える (#395)
-    return _enc.encode(text, disallowed_special=())
+count_tokens = _count_tokens  # public name
 
 
 def _has_content(text: str) -> bool:
