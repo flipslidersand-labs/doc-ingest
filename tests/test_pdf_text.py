@@ -38,8 +38,9 @@ def test_bytes_source_opens_as_stream(mocker):
 def test_document_closed_when_get_text_raises(mocker):
     doc, _ = _doc(mocker, ["a", "b"], error_on=1)
     mocker.patch("pymupdf.open", return_value=doc)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(ValueError, match="PDF を開けません: boom") as ei:
         extract_pdf_text(b"%PDF")
+    assert isinstance(ei.value.__cause__, RuntimeError)
     doc.__exit__.assert_called_once()
 
 
@@ -93,17 +94,41 @@ def test_directory_raises_value_error(tmp_path):
         extract_pdf_text(tmp_path)
 
 
-def test_zero_page_pdf_does_not_crash():
-    try:
-        text = extract_pdf_text(_ZERO_PAGE_PDF)
-    except ValueError as e:
-        assert "PDF を開けません" in str(e)
-    else:
-        assert text == ""
+def test_zero_page_pdf_returns_empty_text():
+    # ページ 0 は失敗ではなく空文字 (呼び出し側が「本文なし」の警告だけ出す)
+    assert extract_pdf_text(_ZERO_PAGE_PDF) == ""
+
+
+def test_cli_zero_page_pdf_is_not_a_failure(tmp_path):
+    from click.testing import CliRunner
+
+    import cli
+
+    f = tmp_path / "x.pdf"
+    f.write_bytes(_ZERO_PAGE_PDF)
+    result = CliRunner().invoke(cli.main, ["pdf", str(f)])
+    assert result.exit_code == 0
+    assert result.exception is None
+
+
+def test_cli_get_text_runtime_error_is_one_line_error(tmp_path, mocker):
+    from click.testing import CliRunner
+
+    import cli
+
+    doc, _ = _doc(mocker, ["a", "b"], error_on=1)
+    mocker.patch("pymupdf.open", return_value=doc)
+    f = tmp_path / "x.pdf"
+    f.write_bytes(b"%PDF")
+    result = CliRunner().invoke(cli.main, ["pdf", str(f)])
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "PDF を開けません" in result.output
+    assert len(result.output.strip().splitlines()) == 1
 
 
 @pytest.mark.parametrize(
-    "data", [b"not a pdf at all", b"", _ZERO_PAGE_PDF, _encrypted_pdf()], ids=lambda d: str(d[:6])
+    "data", [b"not a pdf at all", b"", _encrypted_pdf()], ids=lambda d: str(d[:6])
 )
 def test_cli_pdf_reports_one_line_error_without_traceback(tmp_path, data):
     from click.testing import CliRunner
@@ -113,9 +138,6 @@ def test_cli_pdf_reports_one_line_error_without_traceback(tmp_path, data):
     f = tmp_path / "x.pdf"
     f.write_bytes(data)
     result = CliRunner().invoke(cli.main, ["pdf", str(f)])
-    if data == _ZERO_PAGE_PDF:
-        assert not isinstance(result.exception, RuntimeError)
-        return
     assert result.exit_code == 1
     assert isinstance(result.exception, SystemExit)
     assert "PDF を開けません" in result.output
