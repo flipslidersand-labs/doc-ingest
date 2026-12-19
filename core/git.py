@@ -31,7 +31,9 @@ def run_git(cwd: str | Path, *args: str) -> subprocess.CompletedProcess[str]:
     another repo (#314). Only those variables are dropped (``_REPO_SELECTING_ENV``);
     ``GIT_CONFIG_COUNT``/``GIT_CONFIG_KEY_*``/``GIT_CONFIG_PARAMETERS`` are kept because
     containers pass ``safe.directory`` that way, and without it git fails with "dubious
-    ownership" and nothing is ingested (#509). They do not change which repo is used.
+    ownership" and nothing is ingested (#509). They are not repo-selecting variables like
+    GIT_DIR, but a setting such as ``core.worktree`` passed this way could still change the
+    working tree.
     """
     env = {k: v for k, v in os.environ.items() if k not in _REPO_SELECTING_ENV}
     return subprocess.run(
