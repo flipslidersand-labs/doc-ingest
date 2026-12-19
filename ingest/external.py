@@ -23,7 +23,7 @@ from core.url_guard import (
     ResolveError,
     UnsafeURLError,
     assert_safe_url,
-    has_secret_part,
+    is_private_url,
     safe_get,
     strip_url,
 )
@@ -190,9 +190,11 @@ def _fetch_source(source: dict, force: bool, now: str) -> FetchResult:
         headers["If-None-Match"] = stored_etag
 
     use_jina = source.get("render", False)
-    if use_jina and has_secret_part(url):
-        # query/userinfo 付きの URL は第三者 (Jina) に送らない。strip した URL は別ページを取りうるので代用もしない
-        _log.warning("render: true is not allowed for a URL with query/userinfo: %s", shown)
+    if use_jina and is_private_url(url):
+        # query/userinfo/パス型トークン付きの URL は第三者 (Jina) に送らない。strip した URL は別ページを取りうるので代用もしない
+        _log.warning(
+            "render: true is not allowed for a URL with query/userinfo/path token: %s", shown
+        )
         return FetchResult.failed(url, source)
     fetch_url = JINA_BASE + url if use_jina else url
 

@@ -37,11 +37,8 @@ def _encode(text: str) -> list[int]:
     return _enc.encode(text, disallowed_special=())
 
 
-def _count_tokens(text: str) -> int:
+def count_tokens(text: str) -> int:
     return len(_encode(text))
-
-
-count_tokens = _count_tokens  # public name
 
 
 def _has_content(text: str) -> bool:
@@ -92,12 +89,12 @@ def _split_by_tokens(text: str, max_tokens: int) -> list[str]:
     so every output piece is guaranteed to fit.
     """
     paragraphs = [p.strip() for p in re.split(r"\n{2,}", text) if p.strip()]
-    sep = _count_tokens("\n\n")  # 結合の区切りも token に数える (chunk_text と同じ。#366)
+    sep = count_tokens("\n\n")  # 結合の区切りも token に数える (chunk_text と同じ。#366)
     pieces: list[str] = []
     current: list[str] = []
     size = 0
     for para in paragraphs:
-        para_tokens = _count_tokens(para)
+        para_tokens = count_tokens(para)
         # Hard-split a paragraph that alone exceeds the limit.
         if para_tokens > max_tokens:
             if current:
@@ -124,14 +121,14 @@ def chunk_text(text: str, chunk_tokens: int = 200) -> list[dict]:
             continue
         # 区切りの無い長い段落 (PDF の 1 ページ = 1 段落など) は上限で分割する。
         # しないと e5 の 512 token を超え、埋め込みで末尾が黙って切れる (#296)
-        if _count_tokens(p) > MAX_SECTION_TOKENS:
+        if count_tokens(p) > MAX_SECTION_TOKENS:
             paragraphs.extend(_split_by_tokens(p, MAX_SECTION_TOKENS))
         else:
             paragraphs.append(p)
     chunks, current, size, idx = [], [], 0, 0
-    sep = _count_tokens("\n\n")  # 結合の区切りも token に数える (段落の合計だけだと超える)
+    sep = count_tokens("\n\n")  # 結合の区切りも token に数える (段落の合計だけだと超える)
     for para in paragraphs:
-        t = _count_tokens(para)
+        t = count_tokens(para)
         # 足してから判定すると 199 + 400 = 599 token のチャンクができ、e5 の 512 を超える。
         # 足す前に上限を見て、超えるなら今のチャンクを確定する (#351)。
         # ただし極短い段落(見出し・末尾の一行)は単独チャンクにせず前後に結合する:
@@ -156,13 +153,13 @@ def chunk_text(text: str, chunk_tokens: int = 200) -> list[dict]:
             current, size = [], 0
     if current:
         body = "\n\n".join(current)
-        if _count_tokens(body) >= MIN_CHUNK_TOKENS:
+        if count_tokens(body) >= MIN_CHUNK_TOKENS:
             chunks.append({"text": body, "section": "", "chunk_index": idx})
         elif chunks and _has_content(body):
             # 末尾の短い段落(「以上」・署名など)を捨てない (#366)。直前のチャンクに収まるなら
             # 結合し、収まらないなら独立チャンクとして残す。文書が短い段落だけのときは従来どおり捨てる。
             merged = chunks[-1]["text"] + "\n\n" + body
-            if _count_tokens(merged) <= MAX_SECTION_TOKENS:
+            if count_tokens(merged) <= MAX_SECTION_TOKENS:
                 chunks[-1]["text"] = merged
             else:
                 chunks.append({"text": body, "section": "", "chunk_index": idx})
@@ -224,21 +221,21 @@ def chunk_markdown(text: str, max_section_tokens: int = MAX_SECTION_TOKENS) -> l
         heading = body.split("\n", 1)[0].strip()
         pieces = (
             [body]
-            if _count_tokens(body) <= max_section_tokens
+            if count_tokens(body) <= max_section_tokens
             else _split_by_tokens(body, max_section_tokens)
         )
         for piece in pieces:
-            if _count_tokens(piece) < MIN_CHUNK_TOKENS:
+            if count_tokens(piece) < MIN_CHUNK_TOKENS:
                 if not _has_content(piece):
                     continue
                 if chunks and not lead:
                     merged = chunks[-1]["text"] + "\n\n" + piece
-                    if _count_tokens(merged) <= max_section_tokens:
+                    if count_tokens(merged) <= max_section_tokens:
                         chunks[-1]["text"] = merged
                         continue
                     chunks.append({"text": piece, "section": heading, "chunk_index": len(chunks)})
                     continue
-                if lead and _count_tokens("\n\n".join([*lead, piece])) > max_section_tokens:
+                if lead and count_tokens("\n\n".join([*lead, piece])) > max_section_tokens:
                     flush_lead()
                 if not lead:
                     lead_heading = heading
@@ -246,7 +243,7 @@ def chunk_markdown(text: str, max_section_tokens: int = MAX_SECTION_TOKENS) -> l
                 continue
             if lead:
                 merged = "\n\n".join([*lead, piece])
-                if _count_tokens(merged) <= max_section_tokens:
+                if count_tokens(merged) <= max_section_tokens:
                     # 本文の主な節の見出しを section にする (短い先頭節の見出しではなく)
                     chunks.append({"text": merged, "section": heading, "chunk_index": len(chunks)})
                     lead = []
