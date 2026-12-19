@@ -232,8 +232,8 @@ def test_hook_flow_renaming_a_japanese_note_replaces_its_points(mocker, tmp_path
 
     old_key = "vault/10-projects/日本語のノート.md"
     mocker.patch(
-        "core.qdrant.ids_by_payload",
-        side_effect=lambda coll, key, val: ["old-point"] if val == old_key else [],
+        "core.qdrant.ids_by_doc",
+        side_effect=lambda coll, rid, rel, fp: ["old-point"] if fp == old_key else [],
     )
     up = mocker.patch("core.qdrant.upsert")
     delete = mocker.patch("core.qdrant.delete_by_ids")

@@ -15,7 +15,7 @@ from pathlib import Path
 from core.chunker import cap_chunks, chunk_markdown
 from core.config import get_settings
 from core.distiller import DistillError
-from core.doc_key import doc_key, escapes_repo, lexical_doc_key
+from core.doc_key import doc_identity, escapes_repo
 from core.git import changed_files, head_sha, resolve_from_cwd
 from core.ids import make_id
 from core.path_guard import _allowed_base, assert_safe_path
@@ -60,7 +60,7 @@ def _ingest_one(
     """Ingest one file. Returns the number of chunks skipped because distillation failed."""
     # 識別子は <repo>/<リポ内の相対パス>。フック(相対パス)と手動(絶対パス)で同じになり、
     # 別リポの同名ファイルとは衝突しない (#216)。
-    repo, key = doc_key(path)
+    ident = doc_identity(path)
     # リンク切れ symlink は exists() が偽。それでも symlink 自身の key で消さないと、元の key の
     # 旧チャンクが残る (#352)。escapes_repo は存在しないパスでも realpath で判定できる。
     unsafe = path.is_symlink() or escapes_repo(path)
@@ -70,10 +70,12 @@ def _ingest_one(
         # key は解決後 (= リポ外の実パス) になりうるので、原因の symlink があるリポ内のパスを出す
         _log.warning("skipping %s: symlink or resolves outside the repo", path)
         # 消すのは symlink 自身の point だけ。解決後の key だとリンク先の別文書の point を消す (#296)
-        key = lexical_doc_key(path).key
+        ident = doc_identity(path, lexical=True)
+    repo, key, repo_id, rel = ident
+    scope = (repo_id, rel) if repo_id and rel else None
     if unsafe or not path.exists():
         # 削除・リネームされた、または文書として無効になったファイル: その識別子の point を消す (#217)
-        replace_points(collection, "file_path", key, [])
+        replace_points(collection, "file_path", key, [], repo_scope=scope)
         _log.info("removed %s from %s", key, collection)
         return 0
     max_bytes = get_settings().max_local_bytes
@@ -83,18 +85,28 @@ def _ingest_one(
         return 0
     chunks = cap_chunks(chunk_markdown(path.read_text()), key)
     distilled_list = list(ex.map(lambda c: _distill_or_none(distill_fn, c["text"]), chunks))
+
     # 要約に失敗したチャンクは埋め込まず、既存の point も消さない(一時障害でデータを失わない)
-    failed_ids = {
-        make_id(f"{key}:{c['chunk_index']}") for c, d in zip(chunks, distilled_list) if d is None
-    }
+    # repo_id がある間の id は repo_id と相対パスで決まる (ディレクトリ名が変わっても同じ, #410)。
+    # 移行前の旧 id の point も、失敗したチャンクなら残す。
+    def new_id(i: int) -> str:
+        return make_id(f"{repo_id}:{rel}:{i}" if scope else f"{key}:{i}")
+
+    failed_ids = set()
+    for c, d in zip(chunks, distilled_list):
+        if d is None:
+            failed_ids.add(new_id(c["chunk_index"]))
+            failed_ids.add(make_id(f"{key}:{c['chunk_index']}"))
+    n_failed = sum(1 for d in distilled_list if d is None)
     points = [
         {
-            "id": make_id(f"{key}:{chunk['chunk_index']}"),
+            "id": new_id(chunk["chunk_index"]),
             "text": distilled,
             "source": source_label,
             "trust": "internal",
             "file_path": key,
             "repo": repo or NO_REPO,
+            **({"repo_id": repo_id, "rel_path": rel} if scope else {}),
             "section": chunk["section"],
             "git_sha": git_sha,
             "ingested_at": now,
@@ -102,11 +114,13 @@ def _ingest_one(
         for chunk, distilled in zip(chunks, distilled_list)
         if distilled is not None
     ]
-    replace_points(collection, "file_path", key, points, keep_extra_ids=failed_ids)
+    replace_points(
+        collection, "file_path", key, points, keep_extra_ids=failed_ids, repo_scope=scope
+    )
     _log.info("ingested %s (%d chunks) → %s", key, len(points), collection)
-    if failed_ids:
-        _log.warning("%s: distill failed for %d chunk(s), skipped", key, len(failed_ids))
-    return len(failed_ids)
+    if n_failed:
+        _log.warning("%s: distill failed for %d chunk(s), skipped", key, n_failed)
+    return n_failed
 
 
 def ingest_markdown_files(

@@ -80,6 +80,31 @@ def doc_key(path: str | Path) -> DocKey:
     return DocKey("", str(resolved))
 
 
+class DocIdentity(NamedTuple):
+    """``repo_id`` / ``rel`` are None when the file has no usable repo identity (#410)."""
+
+    repo: str
+    key: str
+    repo_id: str | None
+    rel: str | None
+
+
+def doc_identity(path: str | Path, *, lexical: bool = False) -> DocIdentity:
+    """``doc_key`` (or ``lexical_doc_key``) plus the rename-proof id and in-repo relative path.
+
+    Points are identified by ``repo_id`` + ``rel`` so that renaming the checkout directory does
+    not orphan them. Without a ``repo_id`` (outside git, no commit, shallow) both are None and
+    callers fall back to the ``key``-based id.
+    """
+    dk = lexical_doc_key(path) if lexical else doc_key(path)
+    if not dk.repo:
+        return DocIdentity(dk.repo, dk.key, None, None)
+    repo_id = repo_root_id(Path(os.path.abspath(path)) if lexical else Path(path).resolve())
+    if repo_id is None:
+        return DocIdentity(dk.repo, dk.key, None, None)
+    return DocIdentity(dk.repo, dk.key, repo_id, dk.key[len(dk.repo) + 1 :])
+
+
 def escapes_repo(path: str | Path) -> bool:
     """True if *path* sits inside a git repo but resolves, through symlinks, to somewhere outside it.
 
