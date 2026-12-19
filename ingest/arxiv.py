@@ -14,7 +14,14 @@ from core.pdf_text import extract_pdf_text
 from core.qdrant import upsert
 from core.redact import redact_urls
 from core.schema import Collection
-from core.url_guard import assert_safe_url, is_private_url, safe_download, safe_get, strip_url
+from core.url_guard import (
+    assert_safe_url,
+    is_private_url,
+    log_url,
+    safe_download,
+    safe_get,
+    strip_url,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -165,18 +172,18 @@ def ingest_arxiv(url: str, tags: list[str] | None = None, allow_cloud: bool = Fa
         ctype = resp.headers.get("content-type", "")
         if not _is_textual(ctype, resp.content):
             raise ValueError(
-                f"本文がテキストではない応答です (Content-Type: {ctype}): {strip_url(url)}"
+                f"本文がテキストではない応答です (Content-Type: {ctype}): {log_url(url)}"
             )
         # octet-stream was judged as UTF-8, so decode it the same way (ignore any charset)
         body = resp.content.decode("utf-8") if _is_octet_stream(ctype) else resp.text
         if not body.strip():
-            raise ValueError(f"本文が空の応答です: {strip_url(url)}")
+            raise ValueError(f"本文が空の応答です: {log_url(url)}")
         if looks_like_html(resp.headers.get("content-type", ""), body):
             # Summarise the article, not <head>/scripts/CSS (distill_webpage truncates to 5000 chars)
             body = extract_markdown(body)
             if not body:
                 raise ValueError(
-                    f"本文を抽出できませんでした (HTML から記事本文が見つからない): {strip_url(url)}"
+                    f"本文を抽出できませんでした (HTML から記事本文が見つからない): {log_url(url)}"
                 )
         # 署名付き (query) / userinfo 付き URL の本文は Anthropic に送らない。fragment のみなら公開扱い
         # リダイレクト先が署名付き URL なら、入力 URL が素でも同様 (#481)
@@ -197,4 +204,4 @@ def ingest_arxiv(url: str, tags: list[str] | None = None, allow_cloud: bool = Fa
         ]
 
     upsert(COLLECTION, points)
-    _log.info("ingested %s → %s", strip_url(url), COLLECTION)
+    _log.info("ingested %s → %s", log_url(url), COLLECTION)

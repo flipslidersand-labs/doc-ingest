@@ -127,6 +127,68 @@ class TestPathTokenIsRedactedInLogs:
         assert "AbCdEfGh1234567" not in caplog.text  # gitleaks:allow
 
 
+class TestPathTokenIsRedactedInIngestLogs:
+    URL = f"https://example.com/s/{TOKEN}/paper.pdf"
+
+    def _pdf_mocks(self, mocker, text, chunks=None):
+        mocker.patch("ingest.pdf.safe_download")
+        mocker.patch("ingest.pdf._extract_text_from_path", return_value=text)
+        replace = mocker.patch("ingest.pdf.replace_points")
+        mocker.patch("ingest.pdf.distill_text", return_value="d")
+        if chunks is not None:
+            mocker.patch("ingest.pdf.chunk_text", return_value=chunks)
+        return replace
+
+    def test_pdf_ingested_log(self, mocker, caplog):
+        replace = self._pdf_mocks(mocker, "text " * 50)
+        from ingest.pdf import ingest_pdf
+
+        with caplog.at_level(logging.DEBUG):
+            ingest_pdf(self.URL)
+
+        assert "ingested" in caplog.text
+        assert TOKEN not in caplog.text
+        # payload は strip_url のまま (パスは残す)
+        assert replace.call_args.args[3][0]["source_url"] == self.URL
+
+    def test_pdf_empty_text_log(self, mocker, caplog):
+        self._pdf_mocks(mocker, "  ")
+        from ingest.pdf import ingest_pdf
+
+        with caplog.at_level(logging.DEBUG):
+            ingest_pdf(self.URL)
+
+        assert "no text extracted" in caplog.text
+        assert TOKEN not in caplog.text
+
+    def test_pdf_no_chunks_log(self, mocker, caplog):
+        self._pdf_mocks(mocker, "text " * 50, chunks=[])
+        from ingest.pdf import ingest_pdf
+
+        with caplog.at_level(logging.DEBUG):
+            ingest_pdf(self.URL)
+
+        assert "no chunks produced" in caplog.text
+        assert TOKEN not in caplog.text
+
+    def test_blog_ingested_log(self, mocker, caplog):
+        mocker.patch("ingest.arxiv.assert_safe_url")
+        resp = mocker.Mock(text="plain body", headers={"content-type": "text/plain"})
+        resp.content = b"plain body"
+        mocker.patch("ingest.arxiv.safe_get", return_value=resp)
+        mocker.patch("ingest.arxiv.distill_webpage", return_value="d")
+        upsert = mocker.patch("ingest.arxiv.upsert")
+        from ingest.arxiv import ingest_arxiv
+
+        url = f"https://example.com/share/{TOKEN}/post"
+        with caplog.at_level(logging.DEBUG):
+            ingest_arxiv(url)
+
+        assert "ingested" in caplog.text
+        assert TOKEN not in caplog.text
+        assert upsert.call_args.args[1][0]["source_url"] == url
+
+
 class TestPathTokenIsLocalOnly:
     def test_pdf_url(self, mocker):
         mocker.patch("ingest.pdf.safe_download")
