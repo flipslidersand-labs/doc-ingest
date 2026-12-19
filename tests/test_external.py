@@ -459,7 +459,7 @@ class TestExternalChunkLimit:
 
     @respx.mock
     def test_chunks_are_split_with_the_external_limit(self, mocker):
-        from core.chunker import _count_tokens
+        from core.chunker import count_tokens
         from ingest.external import EXTERNAL_MAX_SECTION_TOKENS
 
         sources, _ = self._source_with_html("")
@@ -479,7 +479,7 @@ class TestExternalChunkLimit:
 
         points = up.call_args[0][1]
         assert len(points) > 1
-        assert max(_count_tokens(p["text"]) for p in points) <= EXTERNAL_MAX_SECTION_TOKENS
+        assert max(count_tokens(p["text"]) for p in points) <= EXTERNAL_MAX_SECTION_TOKENS
 
     @respx.mock
     def test_chunks_over_the_cap_are_truncated(self, mocker):
