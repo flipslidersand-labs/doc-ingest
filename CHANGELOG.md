@@ -12,6 +12,8 @@ from merged pull requests titled `feat` / `fix` / `refactor` / `improve` (newest
 
 ### Added
 
+- ingest: point id を repo_id と相対パスで決める (#410) ([#489](https://github.com/flipslidersand-labs/doc-ingest/pull/489))
+- scripts: repo_root_id と repo_id の移行スクリプトを追加 (#410 PR1) ([#413](https://github.com/flipslidersand-labs/doc-ingest/pull/413))
 - distill: ローカル要約を llama-server の OpenAI 互換 API に切り替える (#205) ([#206](https://github.com/flipslidersand-labs/doc-ingest/pull/206))
 - metrics: 自動修正で失敗した commit を再 stage して 1 回だけ再実行する ([#194](https://github.com/flipslidersand-labs/doc-ingest/pull/194))
 - PRテンプレートにtest-generator呼び出しチェック項目を追加 ([#126](https://github.com/flipslidersand-labs/doc-ingest/pull/126))
@@ -32,6 +34,11 @@ from merged pull requests titled `feat` / `fix` / `refactor` / `improve` (newest
 
 ### Changed
 
+- hook: フックの .env パーサを削除し config.py の明示パスに一本化 (#510) ([#513](https://github.com/flipslidersand-labs/doc-ingest/pull/513))
+- .git の字面探索を集約し external の重複検査を整理 (#503) ([#506](https://github.com/flipslidersand-labs/doc-ingest/pull/506))
+- core: config/chunker/embedding の重複整理 (#503) ([#505](https://github.com/flipslidersand-labs/doc-ingest/pull/505))
+- git: git 呼び出しを run_git に集約し GIT_* を除く (#495) ([#501](https://github.com/flipslidersand-labs/doc-ingest/pull/501))
+- url_guard: safe_get と safe_download のリダイレクト追従を共通化 ([#408](https://github.com/flipslidersand-labs/doc-ingest/pull/408))
 - core: config の項目対応・未使用の schema/qdrant 関数を整理する (#362) ([#379](https://github.com/flipslidersand-labs/doc-ingest/pull/379))
 - PDF テキスト抽出を共通化 (extract_pdf_text) ([#343](https://github.com/flipslidersand-labs/doc-ingest/pull/343))
 - strip_url を core.url_guard の公開関数へ移動 ([#341](https://github.com/flipslidersand-labs/doc-ingest/pull/341))
@@ -53,6 +60,29 @@ from merged pull requests titled `feat` / `fix` / `refactor` / `improve` (newest
 
 ### Fixed
 
+- config: タイムアウト値と LOCAL_LLM_MAX_TOKENS を起動時に検証する (#521) ([#526](https://github.com/flipslidersand-labs/doc-ingest/pull/526))
+- pdf: 壊れた・暗号化 PDF でトレースバックで落ちないようにする (#519) ([#525](https://github.com/flipslidersand-labs/doc-ingest/pull/525))
+- sync: index 再試行と --prune の失敗時の扱いを直す (#508) ([#514](https://github.com/flipslidersand-labs/doc-ingest/pull/514))
+- git: head_sha をパス検証の後に移し GIT_* の除去範囲を絞る (#509) ([#512](https://github.com/flipslidersand-labs/doc-ingest/pull/512))
+- ingest: 明示 FILE の不存在は失敗にし、sync --prune で外した URL の point を消す (#492) ([#502](https://github.com/flipslidersand-labs/doc-ingest/pull/502))
+- 失敗時の扱いの小さな穴 5 件を直す (#493) ([#498](https://github.com/flipslidersand-labs/doc-ingest/pull/498))
+- hooks: post-commit フックの .env 解析をサブシェルに閉じ行末コメントを除く (#494) ([#497](https://github.com/flipslidersand-labs/doc-ingest/pull/497))
+- arxiv: octet-stream 判定の fail-open と charset のずれを直す ([#482](https://github.com/flipslidersand-labs/doc-ingest/pull/482))
+- cli: reason_phrase 空白のみ・素の RequestError の改行を畳む ([#479](https://github.com/flipslidersand-labs/doc-ingest/pull/479))
+- chunker: chunk_markdown が短い節・分割片を捨てず結合する ([#475](https://github.com/flipslidersand-labs/doc-ingest/pull/475))
+- cli: design / notes の base 外 --file を ClickException にする ([#474](https://github.com/flipslidersand-labs/doc-ingest/pull/474))
+- distiller: 構造不正の LLM 応答を原因が分かる ValueError にする ([#472](https://github.com/flipslidersand-labs/doc-ingest/pull/472))
+- arxiv: ブログ経路で yaml と UTF-8 の octet-stream を受け付ける ([#467](https://github.com/flipslidersand-labs/doc-ingest/pull/467))
+- cli: search / list の Qdrant 例外を ClickException にする (#449) ([#460](https://github.com/flipslidersand-labs/doc-ingest/pull/460))
+- arxiv: 空・バイナリの入力を要約せずに拒否する ([#458](https://github.com/flipslidersand-labs/doc-ingest/pull/458))
+- embedding: 恒久的な 4xx 応答を再試行しない (#454) ([#456](https://github.com/flipslidersand-labs/doc-ingest/pull/456))
+- migrate_repo_id: 適用順を文書化し、対象ホストと件数を表示する ([#445](https://github.com/flipslidersand-labs/doc-ingest/pull/445))
+- migrate_doc_keys: 存在しないコレクションを飛ばし、dry-run の出力をテストする ([#433](https://github.com/flipslidersand-labs/doc-ingest/pull/433))
+- design: 除外ディレクトリ配下の削除で point を消す ([#432](https://github.com/flipslidersand-labs/doc-ingest/pull/432))
+- url_guard: DNS 解決の失敗を危険な URL ではなく再試行対象として扱う ([#421](https://github.com/flipslidersand-labs/doc-ingest/pull/421))
+- cli: pdf の PermissionError と ValueError を ClickException にする ([#416](https://github.com/flipslidersand-labs/doc-ingest/pull/416))
+- chunker: コードフェンス内の見出しで markdown の節を分けない ([#415](https://github.com/flipslidersand-labs/doc-ingest/pull/415))
+- scripts: install-hooks.sh で対象リポの明示を必須にし、無いパスを飛ばす ([#412](https://github.com/flipslidersand-labs/doc-ingest/pull/412))
 - chunker: special token の文字列を含む本文を通常のテキストとして扱う ([#405](https://github.com/flipslidersand-labs/doc-ingest/pull/405))
 - cli: arxiv / pdf の実行時例外を ClickException にする ([#404](https://github.com/flipslidersand-labs/doc-ingest/pull/404))
 - embedding: 200 応答の不正を検証しフォールバックに進める ([#402](https://github.com/flipslidersand-labs/doc-ingest/pull/402))
@@ -140,6 +170,18 @@ from merged pull requests titled `feat` / `fix` / `refactor` / `improve` (newest
 
 ### Security
 
+- url_guard: 共有リンクの任意位置判定と render のパス型トークン拒否 (#507) ([#511](https://github.com/flipslidersand-labs/doc-ingest/pull/511))
+- 秘密を含む URL を Jina・Anthropic・ログに出さない (#491) ([#500](https://github.com/flipslidersand-labs/doc-ingest/pull/500))
+- DNS ピン留め失敗の例外化と deps-audit の fork PR 固定 (#496) ([#499](https://github.com/flipslidersand-labs/doc-ingest/pull/499))
+- arxiv: リダイレクト先が署名付き URL のブログも非公開扱いにする (#481) ([#485](https://github.com/flipslidersand-labs/doc-ingest/pull/485))
+- arxiv: query/userinfo 付きブログ URL の本文を Anthropic に送らない ([#480](https://github.com/flipslidersand-labs/doc-ingest/pull/480))
+- ingest_pipeline: --file の .. を含むパスを拒否する ([#478](https://github.com/flipslidersand-labs/doc-ingest/pull/478))
+- ingest_pipeline: _target_relative が symlink 経由で別リポの .git を拾わないようにする ([#466](https://github.com/flipslidersand-labs/doc-ingest/pull/466))
+- logging: httpx/httpcore のログを WARNING に固定し URL を出さない ([#442](https://github.com/flipslidersand-labs/doc-ingest/pull/442))
+- embedding: 全 URL が失敗したときのエラーで URL の query を伏せる ([#437](https://github.com/flipslidersand-labs/doc-ingest/pull/437))
+- pdf: 署名付き URL へのリダイレクトを非公開扱いにする ([#436](https://github.com/flipslidersand-labs/doc-ingest/pull/436))
+- logging: embedding のログと CLI のエラーで URL の query を伏せる ([#430](https://github.com/flipslidersand-labs/doc-ingest/pull/430))
+- pdf: query か userinfo を持つ URL を非公開扱いにする ([#423](https://github.com/flipslidersand-labs/doc-ingest/pull/423))
 - redact_urls が ) などを含む userinfo の後半を残さない (#385 の一部) ([#389](https://github.com/flipslidersand-labs/doc-ingest/pull/389))
 - strip_url が userinfo を落とす (#372) ([#383](https://github.com/flipslidersand-labs/doc-ingest/pull/383))
 - HTTP エラー・UnsafeURLError の出力から URL の query を伏せる ([#371](https://github.com/flipslidersand-labs/doc-ingest/pull/371))
