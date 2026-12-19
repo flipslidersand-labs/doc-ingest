@@ -220,8 +220,8 @@ class TestRunFromASubdirectory:
         monkeypatch.chdir(repo / "10-projects" / "sub")
         key = "r/10-projects/note.md"
         mocker.patch(
-            "core.qdrant.ids_by_payload",
-            side_effect=lambda coll, k, val: [make_id(f"{key}:0")] if val == key else [],
+            "core.qdrant.ids_by_doc",
+            side_effect=lambda coll, rid, rel, fp: [make_id(f"{key}:0")] if fp == key else [],
         )
         up = mocker.patch("core.qdrant.upsert")
         delete = mocker.patch("core.qdrant.delete_by_ids")
@@ -230,7 +230,8 @@ class TestRunFromASubdirectory:
         ingest_notes()
 
         assert [p["file_path"] for p in up.call_args[0][1]] == [key]
-        delete.assert_not_called()  # 既存の point は同じ id で置き換わる。消えてはいけない
+        # 移行前の旧 id の point は新 id で置き換わり、旧 id だけが消える (#410)。ノート自体は消えない
+        assert delete.call_args.args[1] == [make_id(f"{key}:0")]
         _repo_info.cache_clear()
 
     def test_unresolvable_root_returns_nothing_instead_of_guessing(

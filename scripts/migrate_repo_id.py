@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Add `repo_id` (root commit SHA, 12 hex) to existing points and move them to the new ids (#410).
 
-New id = make_id(f"{repo_id}:{file_path}:{chunk_index}"). chunk_index is not stored, so it is
-recovered by finding the i for which make_id(f"{file_path}:{i}") equals the old id.
+New id = make_id(f"{repo_id}:{rel_path}:{chunk_index}"), rel_path = file_path without the leading
+"<repo>/" (also written to the payload). chunk_index is not stored, so it is recovered by finding
+the i for which make_id(f"{file_path}:{i}") equals the old id.
 
   .venv/bin/python scripts/migrate_repo_id.py PATH [PATH ...]            # dry-run (default)
   .venv/bin/python scripts/migrate_repo_id.py PATH [PATH ...] --apply    # write
@@ -19,8 +20,8 @@ the old replace_points matches on file_path only, so migrated points are deleted
 re-created under the old ids, and chunks whose distillation failed are lost):
   1. Stop the git hooks and cron that run ingest.
   2. Dry-run; check the printed Qdrant host (query/userinfo are never printed) and the counts.
-  3. --apply immediately before deploying PR2 (ingest on the new ids), then deploy PR2.
-     (Alternative: deploy PR2 first, treating points without repo_id as old.)
+  3. Deploy PR2 (ingest on the new ids) and --apply in either order: PR2's replace_points also
+     matches legacy points (same file_path, no repo_id), so neither order duplicates points.
   4. Re-run the dry-run: 対象 is 0, or only report-only/skipped points remain (they stay counted).
      Then re-enable hooks and cron.
 """
@@ -110,8 +111,11 @@ def migrate_collection(client, name, names, ambiguous, apply, out=print) -> dict
             out(f"    [報告のみ] chunk_index が見つからない: {fp} ({p.id})")
             stats["report_only"] += 1
         else:
+            # fp = "<repo>/<rel>"。id はディレクトリ名を含まない rel で作る (core.ingest_pipeline と同じ)
+            rel = fp[len(repo) + 1 :] if fp.startswith(f"{repo}/") else fp
             payload["repo_id"] = names[repo]
-            new_id = make_id(f"{names[repo]}:{fp}:{i}")
+            payload["rel_path"] = rel
+            new_id = make_id(f"{names[repo]}:{rel}:{i}")
             plan.append((p.id, PointStruct(id=new_id, vector=p.vector, payload=payload)))
     # 新 id が既にある (PR2 の ingest が先に走った / 前回が upsert 後に止まった) なら上書きしない
     present = _existing_ids(client, name, [n.id for _, n in plan])

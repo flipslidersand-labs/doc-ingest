@@ -97,11 +97,15 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
 - **Document identity.** `core/doc_key.py` keys documents as `<repo>/<path-in-repo>` (repo = main
   working tree name, so worktrees agree) so two repos' `CLAUDE.md` do not collide and hook runs
   (relative paths) match manual runs (absolute paths). `scripts/migrate_doc_keys.py` cleans points
-  written before this scheme. Known limitation: the key uses only the repo's directory name, so two
-  different repos whose directories have the same name (e.g. `~/a/forge` and `~/b/forge`) produce
-  the same keys and overwrite each other's points. Workaround: give such repos different directory
-  names. Adding a remote URL or root identifier to the key would change every existing key
-  (re-ingest plus orphaned points), so it needs a migration and is not done yet. A symlink (including
+  written before this scheme. `file_path` (display) stays `<repo>/<path-in-repo>`, but the point id
+  is `make_id("<repo_id>:<rel_path>:<chunk>")` (#410): `repo_id` = first 12 hex of the root commit
+  SHA, `rel_path` = path inside the repo (both also stored in the payload). Renaming the checkout
+  directory keeps the ids, and two repos with the same directory name get different ids.
+  `replace_points` finds the old points of a document by (`repo_id`, `rel_path`) or, for points
+  written before the migration, by `file_path` with no `repo_id` (so deploying this before or after
+  `migrate_repo_id.py` does not duplicate points); a chunk whose distillation failed keeps both its
+  new and its legacy id. Without a `repo_id` (shallow clone, no commit, outside git) the id is
+  `make_id("<key>:<chunk>")` and points are matched by `file_path` only. A symlink (including
   a dangling one) is removed by its own, unresolved key (`lexical_doc_key`), never its target's.
 - **URL checks.** `core/url_guard.py` allows only `https` and only hosts whose every resolved
   address is globally routable (private, loopback, link-local, CGNAT, multicast, reserved, Teredo
@@ -119,17 +123,18 @@ distillation, embedding or upsert leaves the previous data in place. Point ids a
 - **Exit codes.** `design` / `notes` exit 1 when a file failed and `sync` exits 1 when a source failed, so
   callers (cron, CI) can notice; chunks skipped because distillation failed only warn. The git hooks
   deliberately ignore it (`|| true`). See [spec/cli.md](spec/cli.md).
-- **Migrating to `repo_id` (#410, step 1: tooling only).** `core.doc_key.repo_root_id` gives the
-  first 12 hex of the root commit SHA (None for shallow/no-commit/non-git). Ingest does not use it
-  yet. To move existing points: (1) `scripts/migrate_repo_id.py <repo paths...>` (dry-run, the
+- **Migrating to `repo_id` (#410).** `core.doc_key.repo_root_id` gives the
+  first 12 hex of the root commit SHA (None for shallow/no-commit/non-git); ingest uses it for point
+  ids (see Document identity). New id = `make_id("<repo_id>:<rel_path>:<chunk>")`, and the script
+  also writes `rel_path`. To move existing points: (1) `scripts/migrate_repo_id.py <repo paths...>` (dry-run, the
   default); (2) read the counts and the reported names/points; (3) a human decides, then re-run
   with `--apply`. It upserts the new id with the vector, then deletes the old id; re-runs are no-ops.
   The script prints the Qdrant host (userinfo/query/fragment stripped) and the per-collection target
-  count first. **Order for production `--apply`:** an old-code ingest running between `--apply` and
-  the PR2 deploy undoes the move (old `replace_points` matches on `file_path` only, so migrated
-  points are deleted as stale and re-created under old ids; chunks whose distillation failed are
-  lost). So: (a) stop the git hooks and cron; (b) dry-run, check host and counts; (c) `--apply`
-  right before deploying PR2 (or deploy PR2 first and treat points without `repo_id` as old);
+  count first. **Order for production `--apply`:** an ingest by the pre-#410 code running between
+  `--apply` and the deploy undoes the move (old `replace_points` matches on `file_path` only, so
+  migrated points are deleted as stale and re-created under old ids; chunks whose distillation
+  failed are lost). With the new code deployed, either order is safe. So: (a) stop the git hooks
+  and cron; (b) dry-run, check host and counts; (c) deploy the new code and `--apply` in either order;
   (d) re-run the dry-run and confirm every collection shows target 0 (report-only and skipped
   points are still counted in target and are left untouched, so target stays above 0 while they
   remain; read those as the leftovers, not as a failed move); (e) re-enable hooks and cron.
@@ -172,7 +177,7 @@ Qdrant、HTTP 埋め込みサービス(`EMBED_URL`、任意で `EMBED_FALLBACK_U
 - **要約に失敗した生テキストを埋め込まない**: 失敗したチャンクはスキップ(`DistillError`)。ただし `external` は設計上、公開ドキュメントの生チャンクをそのまま埋め込む。
 - **取り込んだ文書は信頼しない**: `<document>` で囲み、中の指示に従わないよう明記する(完全な防御ではない)。`trust` を point に保存し検索で表示する。
 - **パス検査**: `core/path_guard.py` は `design` / `notes` の FILE 引数を `DOC_INGEST_BASE_DIR`(既定は cwd)配下に制限する。`pdf` には適用されない。パイプライン内では symlink やリポ外に解決されるファイルは読まず、その point を削除する(`escapes_repo`)。
-- **文書の識別子**: `core/doc_key.py` が `<repo>/<リポ内パス>` で識別し、別リポの同名ファイルの衝突と、フック(相対)・手動(絶対)の不一致を防ぐ。既知の制約: key はリポのディレクトリ名しか使わないため、ディレクトリ名が同じ別リポ(例: `~/a/forge` と `~/b/forge`)は key が衝突し、互いの point を上書きする。回避策はリポのディレクトリ名を変えること。key にリモート URL やルートの識別子を足すと既存の全 key が変わる(再取り込みと旧 point の孤立)ため、移行手順とあわせて別途対応する。symlink(リンク切れを含む)は、リンク先ではなく symlink 自身の解決前の key で point を削除する(`lexical_doc_key`)。
+- **文書の識別子**: `core/doc_key.py` が `<repo>/<リポ内パス>` で識別し、別リポの同名ファイルの衝突と、フック(相対)・手動(絶対)の不一致を防ぐ。表示用の `file_path` は `<repo>/<リポ内パス>` のままだが、point id は `make_id("<repo_id>:<rel_path>:<chunk>")`(#410。`repo_id` は初回コミット SHA の先頭 12 桁、`rel_path` はリポ内の相対パス。どちらも payload に保存)。ディレクトリ名を変えても id は変わらず、同名ディレクトリの別リポは別 id になる。`replace_points` は旧 point を (`repo_id`, `rel_path`) の一致、または `repo_id` を持たない移行前の point の `file_path` 一致で探すので、`migrate_repo_id.py` より先に出しても重複しない。要約に失敗したチャンクは新旧どちらの id の point も残す。`repo_id` が無い場合(shallow clone・コミット無し・git 外)は従来の id (`<key>:<chunk>`) で、`file_path` だけで絞る。symlink(リンク切れを含む)は、リンク先ではなく symlink 自身の解決前の key で point を削除する(`lexical_doc_key`)。
 - **URL 検査**: `core/url_guard.py` は https のみ、解決された全アドレスが公開アドレスの場合だけ許可。リダイレクトごとに再検査し、接続時に検証した IP にだけ接続(DNS rebinding 対策)、プロキシ環境変数は無視、本文サイズに上限を設ける。
 - **上限と秘匿**: `MAX_CHUNKS_PER_DOC` `MAX_LOCAL_BYTES` `MAX_DOWNLOAD_BYTES` で入力による負荷を制限。例外メッセージ中の URL は `core/redact.py` で除去。フックは `.env` を `source` せず解析する。
 - **終了コード**: `design` / `notes` は失敗ファイルがあれば 1、`sync` は失敗ソースがあれば 1(蒸留スキップのチャンクは警告のみ)。git フックは `|| true` で無視する。
