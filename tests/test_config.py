@@ -160,6 +160,23 @@ def test_size_limits_below_one_rejected(name, value):
         load_settings({name: value})
 
 
+@pytest.mark.parametrize("name", ["EMBED_TIMEOUT", "LOCAL_LLM_TIMEOUT"])
+@pytest.mark.parametrize("value", ["0", "-1", "nan", "inf", "-inf"])
+def test_timeouts_must_be_positive_finite(name, value):
+    with pytest.raises(ValueError) as ei:
+        load_settings({name: value})
+    assert str(ei.value) == f"{name} must be a positive number, got {float(value)}"
+
+
+def test_local_llm_max_tokens_below_one_rejected():
+    with pytest.raises(ValueError, match="LOCAL_LLM_MAX_TOKENS must be >= 1, got 0"):
+        load_settings({"LOCAL_LLM_MAX_TOKENS": "0"})
+
+
+def test_small_positive_timeout_accepted():
+    assert load_settings({"EMBED_TIMEOUT": "0.5"}).embed_timeout == 0.5
+
+
 def test_doc_ingest_base_dir_maps_from_env():
     assert load_settings({"DOC_INGEST_BASE_DIR": "/x"}).doc_ingest_base_dir == "/x"
 

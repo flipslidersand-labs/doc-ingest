@@ -6,6 +6,7 @@ Modules call get_settings() when they need a value; tests swap the cached object
 """
 
 import logging
+import math
 import os
 import threading
 from collections.abc import Mapping
@@ -67,9 +68,17 @@ class Settings:
             ("MAX_CHUNKS_PER_DOC", self.max_chunks_per_doc),
             ("MAX_LOCAL_BYTES", self.max_local_bytes),
             ("MAX_DOWNLOAD_BYTES", self.max_download_bytes),
+            ("LOCAL_LLM_MAX_TOKENS", self.local_llm_max_tokens),
         ):
             if value < 1:
                 raise ValueError(f"{env_name} must be >= 1, got {value}")
+        # *_TIMEOUT: 0 は即失敗、nan は比較が常に偽、inf は永久待ちになる (#521)。
+        for env_name, timeout in (
+            ("EMBED_TIMEOUT", self.embed_timeout),
+            ("LOCAL_LLM_TIMEOUT", self.local_llm_timeout),
+        ):
+            if not (math.isfinite(timeout) and timeout > 0):
+                raise ValueError(f"{env_name} must be a positive number, got {timeout}")
 
 
 def _number(env: Mapping[str, str], name: str, kind: type[int] | type[float]) -> int | float:
