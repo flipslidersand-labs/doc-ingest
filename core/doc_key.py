@@ -102,11 +102,6 @@ def doc_identity(path: str | Path, *, lexical: bool = False) -> DocIdentity:
     return DocIdentity(dk.repo, dk.key, repo_id, dk.key[len(dk.repo) + 1 :])
 
 
-def _lexical_top(lexical: Path) -> Path | None:
-    """Nearest ancestor of the absolute *lexical* path holding a ``.git`` (file or dir)."""
-    return next(lexical_repo_tops(lexical), None)
-
-
 def escapes_repo(path: str | Path) -> bool:
     """True if *path* sits inside a git repo but resolves, through symlinks, to somewhere outside it.
 
@@ -116,7 +111,7 @@ def escapes_repo(path: str | Path) -> bool:
     A path outside every git repo cannot "escape" one, so it is not flagged here.
     """
     lexical = Path(os.path.abspath(path))
-    top = _lexical_top(lexical)
+    top = next(lexical_repo_tops(lexical), None)
     if top is None:
         return False
     try:
@@ -138,7 +133,7 @@ def lexical_doc_key(path: str | Path) -> DocKey:
     リポの検出は ``escapes_repo`` と同じく字面のパスで ``.git`` を探す。見つからなければ ``doc_key``。
     """
     lexical = Path(os.path.abspath(path))
-    top = _lexical_top(lexical)
+    top = next(lexical_repo_tops(lexical), None)
     info = _repo_info(top) if top is not None else None
     if info is None:
         return doc_key(path)

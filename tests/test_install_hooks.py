@@ -65,12 +65,13 @@ class TestInstallHooksSnippet:
 
         assert not marker.exists(), "a $(...) command substitution in .env must never execute"
 
-    def test_snippet_exports_a_plain_key_value_line(self, tmp_path):
+    def test_snippet_does_not_parse_the_env_file_in_the_shell(self, tmp_path):
+        # #510: .env is read only by core/config.py (python-dotenv), never exported by the hook.
         env_file = tmp_path / ".env"
         env_file.write_text("SAFE_VAR=hello\n", encoding="utf-8")
 
-        result = _run_snippet(tmp_path, 'echo "SAFE_VAR=$SAFE_VAR"')
-        assert "SAFE_VAR=hello" in result.stdout
+        result = _run_snippet(tmp_path, 'echo "SAFE_VAR=<$SAFE_VAR>"')
+        assert "SAFE_VAR=<>" in result.stdout
 
 
 def _run_install(*args, home=None):
@@ -124,7 +125,7 @@ class TestNotesHook:
             env=_clean_env(tmp_path, DOC_INGEST_DIR=str(tmp_path)),
         )
         assert not marker.exists(), "a $(...) in .env must never execute"
-        assert "SAFE=hello" in r.stdout
+        assert "SAFE=" in r.stdout and "SAFE=hello" not in r.stdout
 
     def test_reinstall_is_a_no_op(self, tmp_path):
         vault = _git_init(tmp_path, "vault")
@@ -213,41 +214,6 @@ class TestReadmeDoesNotTeachTheUnsafePattern:
         assert '. "$_D/.env"' not in readme and "set -a" not in readme
 
 
-def _run_snippet_printing(tmp_path, env_text: str, names: list[str]) -> dict[str, str]:
-    (tmp_path / ".env").write_text(env_text, encoding="utf-8")
-    echo = "; ".join(f'printf "%s=<%s>\\n" {n} "${n}"' for n in names)
-    out = _run_snippet(tmp_path, echo).stdout
-    return dict(re.findall(r"^(\w+)=<(.*)>$", out, re.MULTILINE))
-
-
-class TestSnippetQuotedValues:
-    def test_matching_quotes_are_stripped(self, tmp_path):
-        got = _run_snippet_printing(
-            tmp_path,
-            'A="dq value"\nB=\'sq value\'\nC=plain\nD="mismatch\'\nE=""\nF="\n',
-            ["A", "B", "C", "D", "E", "F"],
-        )
-        assert got == {
-            "A": "dq value",
-            "B": "sq value",
-            "C": "plain",
-            "D": "\"mismatch'",
-            "E": "",
-            "F": '"',
-        }
-
-    def test_quoted_value_is_never_evaluated(self, tmp_path):
-        marker = tmp_path / "pwned"
-        got = _run_snippet_printing(
-            tmp_path,
-            f'A="$(touch {marker})"\nB=\'`touch {marker}`\'\nC="$HOME"\n',
-            ["A", "B", "C"],
-        )
-        assert not marker.exists()
-        assert got["C"] == "$HOME"
-        assert got["A"] == f"$(touch {marker})"
-
-
 def _clone_and_install(tmp_path: Path, clone_name: str = "clone") -> tuple[Path, Path, Path]:
     """Copy the installer into a fresh 'clone' (elsewhere than $HOME/projects/doc-ingest),
     install it into a throw-away git repo, and return (clone root, target repo, hook file)."""
@@ -297,15 +263,15 @@ class TestHookTargetsTheInstallingCheckout:
         assert out.read_text() == f"design|{root}\n"
         assert not log.exists(), "a successful run must not write a failure log"
 
-    def test_the_clone_env_file_is_read_from_the_clone(self, tmp_path):
+    def test_the_hook_does_not_export_the_clone_env_file(self, tmp_path):
         root, repo, _ = _clone_and_install(tmp_path)
         (root / ".env").write_text("SAFE_VAR=from-clone\n", encoding="utf-8")
         out = tmp_path / "stub.out"
-        _stub(root, 'echo "$SAFE_VAR" > "$STUB_OUT"')
+        _stub(root, 'echo "[$SAFE_VAR]" > "$STUB_OUT"')
 
         _run_hook(tmp_path, repo, STUB_OUT=str(out))
 
-        assert out.read_text().strip() == "from-clone"
+        assert out.read_text().strip() == "[]"  # core/config.py reads it (test_config.py)
 
     def test_doc_ingest_dir_env_still_overrides_the_embedded_default(self, tmp_path):
         _, repo, _ = _clone_and_install(tmp_path)

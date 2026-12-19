@@ -56,3 +56,67 @@ def test_no_limit_reads_everything(mocker):
     mocker.patch("pymupdf.open", return_value=doc)
     assert len(extract_pdf_text(b"%PDF")) == 5000 * 5 + 2 * 4
     assert all(p.get_text.called for p in pages)
+
+
+# --- 実 pymupdf で壊れた・暗号化・空の PDF を開く (#519)。バイト列はテスト内で生成する ---
+
+_ZERO_PAGE_PDF = (
+    b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+    b"2 0 obj<</Type/Pages/Kids[]/Count 0>>endobj\n"
+    b"trailer<</Root 1 0 R/Size 3>>\n%%EOF\n"
+)
+
+
+def _encrypted_pdf() -> bytes:
+    import pymupdf
+
+    doc = pymupdf.open()
+    doc.new_page().insert_text((72, 72), "secret")
+    return doc.tobytes(
+        encryption=pymupdf.PDF_ENCRYPT_AES_256, user_pw="pw", owner_pw="ow"
+    )  # gitleaks:allow
+
+
+@pytest.mark.parametrize("data", [b"not a pdf at all", b""])
+def test_broken_bytes_raise_value_error(data):
+    with pytest.raises(ValueError, match="PDF を開けません"):
+        extract_pdf_text(data)
+
+
+def test_encrypted_pdf_raises_value_error():
+    with pytest.raises(ValueError, match="PDF を開けません.*encrypted"):
+        extract_pdf_text(_encrypted_pdf())
+
+
+def test_directory_raises_value_error(tmp_path):
+    with pytest.raises(ValueError, match="PDF を開けません"):
+        extract_pdf_text(tmp_path)
+
+
+def test_zero_page_pdf_does_not_crash():
+    try:
+        text = extract_pdf_text(_ZERO_PAGE_PDF)
+    except ValueError as e:
+        assert "PDF を開けません" in str(e)
+    else:
+        assert text == ""
+
+
+@pytest.mark.parametrize(
+    "data", [b"not a pdf at all", b"", _ZERO_PAGE_PDF, _encrypted_pdf()], ids=lambda d: str(d[:6])
+)
+def test_cli_pdf_reports_one_line_error_without_traceback(tmp_path, data):
+    from click.testing import CliRunner
+
+    import cli
+
+    f = tmp_path / "x.pdf"
+    f.write_bytes(data)
+    result = CliRunner().invoke(cli.main, ["pdf", str(f)])
+    if data == _ZERO_PAGE_PDF:
+        assert not isinstance(result.exception, RuntimeError)
+        return
+    assert result.exit_code == 1
+    assert isinstance(result.exception, SystemExit)
+    assert "PDF を開けません" in result.output
+    assert len(result.output.strip().splitlines()) == 1
