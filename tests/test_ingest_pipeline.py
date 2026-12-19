@@ -491,6 +491,29 @@ class TestIngestChangedOrFile:
         )
         return safe, ingest
 
+    def test_git_sha_comes_from_the_repo_of_the_file_not_the_cwd(self, mocker):
+        """#493: 別リポのファイルを絶対パスで渡しても、cwd のリポの SHA を記録しない。"""
+        from pathlib import Path
+
+        head = mocker.patch("core.ingest_pipeline.head_sha", return_value="abc1234")
+        mocker.patch("core.ingest_pipeline.assert_safe_path", return_value=Path("safe.md"))
+        ingest = mocker.patch(
+            "core.ingest_pipeline.ingest_markdown_files", return_value=IngestResult()
+        )
+        from core.ingest_pipeline import ingest_changed_or_file
+
+        ingest_changed_or_file(
+            "/other/repo/docs/a.md",
+            is_target=lambda p: True,
+            changed=list,
+            collection="c",
+            source_label="s",
+            distill_fn=str,
+            nothing_msg="nothing here",
+        )
+        head.assert_called_once_with(Path("/other/repo/docs"))
+        assert ingest.call_args.kwargs["git_sha"] == "abc1234"
+
     def test_file_is_validated_and_the_changed_list_is_not_consulted(self, mocker):
         changed = mocker.Mock(return_value=[])
         safe, ingest = self._run(mocker, "a.md", changed)

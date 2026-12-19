@@ -546,6 +546,17 @@ class TestListCommand:
         ends = {self._points_col(line) for line in (lines[0], lines[2], lines[3])}
         assert len(ends) == 1  # header/rows share the same points column end
 
+    def test_none_points_count_is_shown_as_question_mark(self, mocker):
+        """#493: points_count が None でも TypeError で list 全体を落とさない。"""
+        rows = [
+            {"name": "docs", "points": None, "last_ingested": "—"},
+            {"name": "notes", "points": 5, "last_ingested": "—"},
+        ]
+        mocker.patch("core.qdrant.list_collections", return_value=rows)
+        result = CliRunner().invoke(main, ["list"])
+        assert result.exit_code == 0, result.output
+        assert "docs" in result.output and "?" in result.output and "notes" in result.output
+
     def test_header_aligns_when_all_names_shorter_than_header(self, mocker):
         rows = [
             {"name": "docs", "points": 3, "last_ingested": "—"},
