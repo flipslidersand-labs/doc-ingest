@@ -19,6 +19,9 @@ TOKEN = "Xk3j9Zq2LmN8vB4tR7yW"  # gitleaks:allow (テスト用の偽トークン
         "https://example.com/dl/0123456789abcdef0123456789abcdef.pdf".replace(".pdf", ""),
         "https://example.com/paper.pdf?token=SECRET",
         "https://user:pw@example.com/paper.pdf",
+        "https://host/index.php/s/AbCdEfGh1234567/download",
+        "https://host/a/b/share/abc",
+        "https://host/x/shared/abc/y",
     ],
 )
 def test_private_urls(url):
@@ -35,6 +38,9 @@ def test_private_urls(url):
         "https://example.com/post#frag",
         "https://example.com/abcdefghijklmnopqrstuvwxyz",
         "https://example.com/12345678901234567890123",
+        "https://example.com/blog/introducing-claude-3-5-sonnet",
+        "https://host/index.php/s",
+        "https://host/a/s/",
     ],
 )
 def test_public_urls(url):
@@ -48,7 +54,12 @@ def test_has_token_path_ignores_query():
 class TestRenderRejectsSecretUrl:
     @pytest.mark.parametrize(
         "url",
-        ["https://example.com/p?sig=SECRET", "https://user:pw@example.com/p"],
+        [
+            "https://example.com/p?sig=SECRET",
+            "https://user:pw@example.com/p",
+            "https://host/index.php/s/AbCdEfGh1234567/download",
+            f"https://example.com/files/{TOKEN}/p",
+        ],
     )
     def test_not_sent_to_jina_and_failed(self, mocker, caplog, url):
         mocker.patch("ingest.external.assert_safe_url")
