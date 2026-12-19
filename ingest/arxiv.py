@@ -14,7 +14,7 @@ from core.pdf_text import extract_pdf_text
 from core.qdrant import upsert
 from core.redact import redact_urls
 from core.schema import Collection
-from core.url_guard import assert_safe_url, has_secret_part, safe_download, safe_get, strip_url
+from core.url_guard import assert_safe_url, is_private_url, safe_download, safe_get, strip_url
 
 _log = logging.getLogger(__name__)
 
@@ -180,7 +180,7 @@ def ingest_arxiv(url: str, tags: list[str] | None = None, allow_cloud: bool = Fa
                 )
         # 署名付き (query) / userinfo 付き URL の本文は Anthropic に送らない。fragment のみなら公開扱い
         # リダイレクト先が署名付き URL なら、入力 URL が素でも同様 (#481)
-        secret = has_secret_part(url) or any(has_secret_part(h) for h in hops)
+        secret = is_private_url(url) or any(is_private_url(h) for h in hops)
         local_only = secret and not allow_cloud
         distilled = distill_webpage(body, local_only=local_only)
         uid = make_id(url)

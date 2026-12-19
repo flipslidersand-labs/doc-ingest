@@ -15,7 +15,7 @@ def extract_pdf_text(source: Path | bytes, limit: int | None = None) -> str:
     if isinstance(source, bytes):
         doc = pymupdf.open(stream=source, filetype="pdf")
     else:
-        doc = pymupdf.open(str(source))
+        doc = pymupdf.open(str(source), filetype="pdf")
     pages: list[str] = []
     n = 0
     with doc:
