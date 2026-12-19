@@ -31,6 +31,26 @@ def _forbid_network(monkeypatch):
     monkeypatch.setattr(socket.socket, "connect_ex", _blocked)
 
 
+@pytest.fixture(autouse=True)
+def _reset_indexed_collections(monkeypatch):
+    """#508: 「index 確認済み」のキャッシュをテスト間で持ち越さない。"""
+    monkeypatch.setattr(q, "_indexed_collections", set())
+
+
+def test_payload_values_filters_by_payload_match(monkeypatch):
+    """#508: must を渡すと scroll にその条件の filter が付く (他ツールの point を拾わない)。"""
+    monkeypatch.setattr(q, "_known_collections", {"col"})
+    mock_client = MagicMock()
+    mock_client.scroll.return_value = ([SimpleNamespace(payload={"k": "v"})], None)
+    monkeypatch.setattr(q, "_client", mock_client)
+
+    assert q.payload_values("col", "k", must={"source": "external-api"}) == {"v"}
+
+    filt = mock_client.scroll.call_args.kwargs["scroll_filter"]
+    assert filt.must[0].key == "source"
+    assert filt.must[0].match.value == "external-api"
+
+
 def test_qdrant_api_key_none_when_unset(monkeypatch):
     """QDRANT_API_KEY resolves to None when env var is absent or empty."""
     override_settings(qdrant_api_key=None)
@@ -180,6 +200,27 @@ def test_ensure_collection_index_failure_after_create_is_retried_next_time(monke
 
     assert mock_client.create_collection.call_count == 1
     assert mock_client.create_payload_index.call_count == 2
+
+
+def test_replace_points_creates_missing_index_on_existing_collection(monkeypatch):
+    """#508: replace_points は先に ids_by_payload で collection 名をキャッシュに入れる。
+    それでも続く upsert の ensure_collection で、index の無い既存 collection に index が作られる。"""
+    from qdrant_client.models import PayloadSchemaType
+
+    monkeypatch.setattr(q, "_known_collections", set())
+    monkeypatch.setattr(q, "embed", lambda texts, **kw: [[0.1] * 768 for _ in texts])
+    mock_client = MagicMock()
+    mock_client.get_collections.return_value.collections = [SimpleNamespace(name="half-col")]
+    mock_client.scroll.return_value = ([], None)
+    monkeypatch.setattr(q, "_client", mock_client)
+
+    q.replace_points("half-col", "source_url", "u", [{"id": 1, "text": "x"}])
+
+    mock_client.create_collection.assert_not_called()
+    mock_client.create_payload_index.assert_called_once_with(
+        "half-col", "ingested_at", field_schema=PayloadSchemaType.DATETIME
+    )
+    mock_client.upsert.assert_called_once()
 
 
 def test_ensure_collection_409_race_is_idempotent(monkeypatch):

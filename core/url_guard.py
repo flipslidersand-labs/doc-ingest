@@ -27,7 +27,7 @@ def has_secret_part(url: str) -> bool:
     return bool(u.query) or "@" in u.netloc
 
 
-# 共有リンク型の先頭区間 (/s/<token>/..., /share/<token>/...)
+# 共有リンク型の区間 (/s/<token>/..., /index.php/s/<token>/...)。位置は問わない
 _SHARE_PREFIXES = frozenset({"s", "share", "shared"})
 # トークンらしい区間: 20 字以上の英数字と -_ だけで、英字と数字の両方を含む ('.' を含む名前は除く)
 _TOKEN_SEGMENT = re.compile(r"[A-Za-z0-9_-]{20,}")
@@ -36,21 +36,35 @@ _TOKEN_SEGMENT = re.compile(r"[A-Za-z0-9_-]{20,}")
 def has_token_path(url: str) -> bool:
     """True when the path looks like a share link that carries its token in the path.
 
-    ``/s/<x>``, ``/share/<x>``, ``/shared/<x>`` or a segment of 20+ characters made of letters and
-    digits (both present), e.g. ``/files/Xk3j9Zq2LmN8vB4tR7yW/paper.pdf``. A heuristic: it can
-    miss a token of unknown shape, and a long mixed id may be treated as private (the safe side).
+    ``/s/<x>``, ``/share/<x>``, ``/shared/<x>`` (at any position, e.g. ``/index.php/s/<x>``) or a
+    segment of 20+ characters made of letters and digits (both present), e.g.
+    ``/files/Xk3j9Zq2LmN8vB4tR7yW/paper.pdf``. A ``-``-separated slug whose pieces are all plain
+    lowercase words or numbers (``introducing-claude-3-5-sonnet``) is not a token. A heuristic: it
+    can miss a token of unknown shape, and a long mixed id may be treated as private (safe side).
     """
     segments = [s for s in urlsplit(url).path.split("/") if s]
-    if len(segments) >= 2 and segments[0].lower() in _SHARE_PREFIXES:
+    if any(seg.lower() in _SHARE_PREFIXES for seg in segments[:-1]):
         return True
     for seg in segments:
         if (
             _TOKEN_SEGMENT.fullmatch(seg)
             and any(c.isdigit() for c in seg)
             and any(c.isalpha() for c in seg)
+            and not _is_word_slug(seg)
         ):
             return True
     return False
+
+
+def _is_word_slug(seg: str) -> bool:
+    """True for a ``-`` slug made only of lowercase words (<= 15 letters) and numbers."""
+    pieces = seg.split("-")
+    if len(pieces) < 3:
+        return False
+    return all(
+        p.isdigit() or (p.isascii() and p.isalpha() and p.islower() and len(p) <= 15)
+        for p in pieces
+    )
 
 
 def is_private_url(url: str) -> bool:

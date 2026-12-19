@@ -459,7 +459,7 @@ class TestExternalChunkLimit:
 
     @respx.mock
     def test_chunks_are_split_with_the_external_limit(self, mocker):
-        from core.chunker import _count_tokens
+        from core.chunker import count_tokens
         from ingest.external import EXTERNAL_MAX_SECTION_TOKENS
 
         sources, _ = self._source_with_html("")
@@ -479,7 +479,7 @@ class TestExternalChunkLimit:
 
         points = up.call_args[0][1]
         assert len(points) > 1
-        assert max(_count_tokens(p["text"]) for p in points) <= EXTERNAL_MAX_SECTION_TOKENS
+        assert max(count_tokens(p["text"]) for p in points) <= EXTERNAL_MAX_SECTION_TOKENS
 
     @respx.mock
     def test_chunks_over_the_cap_are_truncated(self, mocker):
@@ -1179,6 +1179,41 @@ class TestSyncPrune:
         ext, rp = env
         rp.side_effect = RuntimeError("boom")
         assert ext.sync_external(prune=True) == 1
+
+    def test_prune_scroll_failure_still_finishes_sync_and_counts_failure(self, env, mocker):
+        """#508: 一覧取得の失敗でも _finish_sync (保存・通知) まで進み、失敗数 1 を返す。"""
+        ext, rp = env
+        mocker.patch("ingest.external.payload_values", side_effect=RuntimeError("scroll boom"))
+        finish = mocker.spy(ext, "_finish_sync")
+
+        assert ext.sync_external(prune=True) == 1
+
+        finish.assert_called_once()
+        rp.assert_not_called()
+
+    def test_prune_lists_only_external_api_points(self, env, mocker):
+        """#508: 他ツールが同じ collection に書いた point は対象にしない。"""
+        ext, _ = env
+        pv = mocker.patch("ingest.external.payload_values", return_value=set())
+        ext.sync_external(prune=True)
+        assert pv.call_args.kwargs["must"] == {"source": "external-api"}
+
+    def test_prune_logs_and_fails_with_stripped_url(self, env, mocker):
+        """#508: 古い point に query 付きの値が残っていても、ログ・failed に query を出さない。"""
+        ext, rp = env
+        mocker.patch(
+            "ingest.external.payload_values", return_value={"https://gone.example/b?token=SECRET"}
+        )
+        rp.side_effect = RuntimeError("boom")
+        log = mocker.patch.object(ext, "_log")
+        notify = mocker.patch("ingest.external._notify_discord")
+
+        assert ext.sync_external(prune=True) == 1
+
+        # 削除は保存値で一致させる
+        assert rp.call_args.args[2] == "https://gone.example/b?token=SECRET"
+        assert "SECRET" not in str(log.mock_calls)
+        assert "SECRET" not in str(notify.call_args)
 
     def test_state_of_a_removed_url_is_dropped_so_re_adding_refetches(self, env):
         ext, _ = env
