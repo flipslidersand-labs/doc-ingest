@@ -7,10 +7,10 @@ import tiktoken
 
 from core.chunker import (
     MAX_SECTION_TOKENS,
-    _count_tokens,
     _split_by_tokens,
     chunk_markdown,
     chunk_text,
+    count_tokens,
 )
 from tests.conftest import override_settings
 
@@ -176,10 +176,10 @@ class TestHardSplitKeepsWholeCharacters:
     @pytest.mark.parametrize("name", list(SAMPLES))
     @pytest.mark.parametrize("max_tokens", [5, 20, 100])
     def test_every_piece_fits_the_token_limit(self, name, max_tokens):
-        from core.chunker import _count_tokens, _hard_split_tokens
+        from core.chunker import _hard_split_tokens, count_tokens
 
         for piece in _hard_split_tokens(self.SAMPLES[name], max_tokens):
-            assert _count_tokens(piece) <= max_tokens
+            assert count_tokens(piece) <= max_tokens
 
     def test_each_piece_is_valid_utf8_on_its_own(self):
         from core.chunker import _hard_split_tokens
@@ -199,7 +199,7 @@ class TestHardSplitKeepsWholeCharacters:
     def test_random_text_roundtrips(self):
         import random
 
-        from core.chunker import _count_tokens, _hard_split_tokens
+        from core.chunker import _hard_split_tokens, count_tokens
 
         rng = random.Random(7)
         alphabet = list("あいうえお漢字日本語abcXYZ 012\n😀🎉é")
@@ -208,7 +208,7 @@ class TestHardSplitKeepsWholeCharacters:
             limit = rng.choice([3, 7, 15, 50])
             pieces = _hard_split_tokens(text, limit)
             assert "".join(pieces) == text
-            assert all(_count_tokens(p) <= limit for p in pieces)
+            assert all(count_tokens(p) <= limit for p in pieces)
 
     def test_empty_text_gives_no_pieces(self):
         from core.chunker import _hard_split_tokens
@@ -233,7 +233,7 @@ class TestSpecialTokenStringsInText:
 
     @pytest.mark.parametrize("special", SPECIALS)
     def test_count_tokens_accepts_special_token_strings(self, special):
-        assert _count_tokens(f"a {special} b") > 0
+        assert count_tokens(f"a {special} b") > 0
 
     @pytest.mark.parametrize("special", SPECIALS)
     def test_chunk_markdown_keeps_the_special_token_string(self, special):
@@ -301,23 +301,23 @@ class TestChunkTextBoundsChunkSize:
         text = " ".join(f"word{i}" for i in range(3000))  # 区切りの空行が無い1段落
         chunks = chunk_text(text)
         assert len(chunks) > 1
-        assert max(_count_tokens(c["text"]) for c in chunks) <= 512
+        assert max(count_tokens(c["text"]) for c in chunks) <= 512
 
     def test_accumulated_paragraphs_do_not_overshoot_the_limit(self):
         para = " ".join(f"w{i}" for i in range(180))  # 約360 token の段落を並べる
         chunks = chunk_text("\n\n".join([para] * 6))
-        assert max(_count_tokens(c["text"]) for c in chunks) <= 512
+        assert max(count_tokens(c["text"]) for c in chunks) <= 512
 
     def test_a_short_chunk_plus_a_large_paragraph_is_flushed_before_overshooting(self):
         """#351: 閾値(200)未満の段落の後に上限近い段落が来ると、足してから判定する実装では
         合計が 512 を超えた(199 + 400 = 599 token)。足す前に上限で確定する。"""
         small = " ".join(f"s{i}" for i in range(90))  # 200 未満
         big = " ".join(f"b{i}" for i in range(190))  # 400 未満
-        assert _count_tokens(small) < 200
-        assert _count_tokens(big) <= MAX_SECTION_TOKENS < _count_tokens(small) + _count_tokens(big)
+        assert count_tokens(small) < 200
+        assert count_tokens(big) <= MAX_SECTION_TOKENS < count_tokens(small) + count_tokens(big)
         chunks = chunk_text(small + "\n\n" + big)
         assert [c["chunk_index"] for c in chunks] == list(range(len(chunks)))
-        assert max(_count_tokens(c["text"]) for c in chunks) <= MAX_SECTION_TOKENS
+        assert max(count_tokens(c["text"]) for c in chunks) <= MAX_SECTION_TOKENS
         assert "s0" in chunks[0]["text"] and "b189" in chunks[-1]["text"]
 
     def test_many_short_paragraphs_do_not_overshoot_through_separators(self):
@@ -325,14 +325,14 @@ class TestChunkTextBoundsChunkSize:
         text = "\n\n".join(["a b c"] * 300)
         chunks = chunk_text(text, chunk_tokens=1000)  # 閾値で確定せず、上限判定だけに任せる
         assert len(chunks) > 1
-        assert max(_count_tokens(c["text"]) for c in chunks) <= 512
+        assert max(count_tokens(c["text"]) for c in chunks) <= 512
 
     def test_a_tiny_leading_paragraph_is_merged_not_a_chunk_of_its_own(self):
         heading = "Chapter 1"
         big = " ".join(f"b{i}" for i in range(200))  # ちょうど 400 token
-        assert _count_tokens(heading) < 10
-        assert _count_tokens(big) <= MAX_SECTION_TOKENS
-        assert _count_tokens(heading) + _count_tokens(big) > MAX_SECTION_TOKENS
+        assert count_tokens(heading) < 10
+        assert count_tokens(big) <= MAX_SECTION_TOKENS
+        assert count_tokens(heading) + count_tokens(big) > MAX_SECTION_TOKENS
         chunks = chunk_text(heading + "\n\n" + big)
         assert len(chunks) == 1
         assert chunks[0]["text"].startswith(heading)
@@ -353,18 +353,18 @@ class TestChunkTextKeepsAShortTail:
 
     def test_a_short_tail_is_merged_into_the_previous_chunk_when_it_fits(self):
         body = self._para("a", 110)  # 閾値(200)を超えて確定する
-        assert _count_tokens(body) >= 200
+        assert count_tokens(body) >= 200
         chunks = chunk_text(body + "\n\n以上")
         assert len(chunks) == 1
         assert chunks[0]["text"] == body + "\n\n以上"
 
     def test_a_short_tail_stays_its_own_chunk_when_merging_would_exceed_the_limit(self):
         big = self._para("b", 200)  # 上限ぎりぎりで、「以上」を結合すると超える
-        assert _count_tokens(big) <= MAX_SECTION_TOKENS < _count_tokens(big + "\n\n以上")
+        assert count_tokens(big) <= MAX_SECTION_TOKENS < count_tokens(big + "\n\n以上")
         chunks = chunk_text(big + "\n\n以上")
         assert [c["text"] for c in chunks] == [big, "以上"]
         assert [c["chunk_index"] for c in chunks] == [0, 1]
-        assert max(_count_tokens(c["text"]) for c in chunks) <= MAX_SECTION_TOKENS
+        assert max(count_tokens(c["text"]) for c in chunks) <= MAX_SECTION_TOKENS
 
     @pytest.mark.parametrize("tail", ["---", "***", "。", "  　 "])
     def test_a_punctuation_only_tail_is_still_dropped_as_noise(self, tail):
@@ -385,14 +385,14 @@ class TestSplitByTokensCountsSeparators:
         text = "\n\n".join(["a b c"] * 300)
         pieces = _split_by_tokens(text, max_tokens)
         assert len(pieces) > 1
-        assert max(_count_tokens(p) for p in pieces) <= max_tokens
+        assert max(count_tokens(p) for p in pieces) <= max_tokens
 
     @pytest.mark.parametrize("max_tokens", [MAX_SECTION_TOKENS, 300])
     def test_chunk_markdown_sections_of_short_paragraphs_fit(self, max_tokens):
         md = "## Many\n" + "\n\n".join(["a b c"] * 300)
         chunks = chunk_markdown(md, max_section_tokens=max_tokens)
         assert len(chunks) > 1
-        assert max(_count_tokens(c["text"]) for c in chunks) <= max_tokens
+        assert max(count_tokens(c["text"]) for c in chunks) <= max_tokens
 
     def test_no_paragraph_is_lost(self):
         paras = [f"p{i} x" for i in range(300)]
@@ -428,7 +428,7 @@ class TestChunkMarkdownKeepsShortSections:
 
     def test_short_section_stays_standalone_when_merge_exceeds_limit(self):
         md = f"## A\n{self.LONG}\n\n## Status\nAccepted\n"
-        limit = _count_tokens(f"A\n{self.LONG}".strip()) + 2
+        limit = count_tokens(f"A\n{self.LONG}".strip()) + 2
         chunks = chunk_markdown(md, max_section_tokens=limit)
         assert len(chunks) == 2
         assert chunks[1]["text"] == "Status\nAccepted"
@@ -438,7 +438,7 @@ class TestChunkMarkdownKeepsShortSections:
         # #476: 結合後がちょうど上限なら結合し、1 token でも超えれば結合しない
         md = f"## A\n{self.LONG}\n\n## Status\nAccepted\n"
         merged = f"A\n{self.LONG}".strip() + "\n\n" + "Status\nAccepted"
-        exact = _count_tokens(merged)
+        exact = count_tokens(merged)
         chunks = chunk_markdown(md, max_section_tokens=exact)
         assert len(chunks) == 1 and chunks[0]["text"] == merged
         assert len(chunk_markdown(md, max_section_tokens=exact - 1)) == 2
@@ -446,7 +446,7 @@ class TestChunkMarkdownKeepsShortSections:
     def test_merge_leading_section_at_exact_limit_boundary(self):
         md = f"## Status\nAccepted\n\n## B\n{self.LONG}\n"
         merged = "Status\nAccepted\n\n" + f"B\n{self.LONG}".strip()
-        exact = _count_tokens(merged)
+        exact = count_tokens(merged)
         chunks = chunk_markdown(md, max_section_tokens=exact)
         assert len(chunks) == 1 and chunks[0]["section"] == "B"
         assert len(chunk_markdown(md, max_section_tokens=exact - 1)) == 2
@@ -454,7 +454,7 @@ class TestChunkMarkdownKeepsShortSections:
     def test_short_tail_of_split_section_is_kept(self):
         chunks = chunk_markdown("## S\n" + "x " * 105, max_section_tokens=100)
         assert sum(c["text"].count("x") for c in chunks) == 105
-        assert all(_count_tokens(c["text"]) <= 100 for c in chunks)
+        assert all(count_tokens(c["text"]) <= 100 for c in chunks)
 
     def test_file_of_only_short_sections_is_not_empty(self):
         chunks = chunk_markdown("## Status\nAccepted\n\n## 結論\n以上\n")

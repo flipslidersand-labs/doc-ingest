@@ -17,10 +17,8 @@ MARKER="# doc-ingest-hook"
 DEFAULT_REPOS=()
 
 # The snippet appended to (or placed in) the hook
-# Loads .env without shell evaluation (fixes #80/#129: arbitrary command
-# execution via source). Only KEY=VALUE lines are accepted; comments and
-# blank lines are skipped. Values are read as literal strings — no $(…),
-# backtick, or variable expansion occurs.
+# The shell never reads .env (#80/#129: no `source`; #510: no hand-rolled parser). core/config.py
+# loads DOC_INGEST_DIR/.env via python-dotenv with an explicit path.
 #
 # #356: __DOC_INGEST_ROOT__ is replaced at install time with this checkout's root (shell-quoted),
 # so the hook works wherever the repo was cloned. DOC_INGEST_DIR in the hook's env still wins.
@@ -34,27 +32,8 @@ _DOC_INGEST_DEFAULT=__DOC_INGEST_ROOT__
 _DOC_INGEST_DIR="${DOC_INGEST_DIR:-$_DOC_INGEST_DEFAULT}"
 _di_err="$(mktemp "${TMPDIR:-/tmp}/doc-ingest-hook.XXXXXX" 2>/dev/null)" || _di_err=/dev/null
 _di_rc=0
-# #494: .env is parsed and exported only inside this subshell, so its keys never reach later hook code.
+# .env is read by core/config.py (load_dotenv with an explicit DOC_INGEST_DIR/.env path), not by the shell.
 (
-  if [ -f "$_DOC_INGEST_DIR/.env" ]; then
-    while IFS= read -r _line || [ -n "$_line" ]; do
-      case "$_line" in
-        ''|'#'*) continue ;;
-      esac
-      if printf '%s\n' "$_line" | grep -qE '^[A-Za-z_][A-Za-z0-9_]*='; then
-        _k="${_line%%=*}"
-        _v="${_line#*=}"
-        # quoted value: keep what is inside the first matching pair (drops a trailing comment);
-        # unquoted: drop a trailing " # comment". Never eval the value.
-        case "$_v" in
-          \"*\"*) _v="${_v#\"}"; _v="${_v%%\"*}" ;;
-          \'*\'*) _v="${_v#\'}"; _v="${_v%%\'*}" ;;
-          *) _v="${_v%%[[:space:]]#*}"; while [ "${_v%[[:space:]]}" != "$_v" ]; do _v="${_v%[[:space:]]}"; done ;;
-        esac
-        export "$_k=$_v"
-      fi
-    done < "$_DOC_INGEST_DIR/.env"
-  fi
   PYTHONPATH="$_DOC_INGEST_DIR" "$_DOC_INGEST_DIR/.venv/bin/doc-ingest" design 2>"$_di_err"
 ) || _di_rc=$?
 if [ "$_di_rc" -ne 0 ]; then

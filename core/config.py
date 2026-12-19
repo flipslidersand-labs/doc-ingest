@@ -10,10 +10,12 @@ import os
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass, field, fields
+from pathlib import Path
 
 from dotenv import load_dotenv
 
 _log = logging.getLogger(__name__)
+_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"  # DOC_INGEST_DIR/.env
 
 
 @dataclass(frozen=True)
@@ -88,7 +90,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
     and parsed by its annotation; an unset variable keeps the default declared on Settings.
     """
     if env is None:
-        load_dotenv()
+        # 明示パス: cwd(post-commit フックではコミット先リポ)に関わらずこの checkout の .env を読む。
+        load_dotenv(dotenv_path=_ENV_FILE)
         env = os.environ
     if "EMBED_BACKEND" in env:
         _log.warning(
