@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
-from core.git import run_git
+from core.git import lexical_repo_tops, run_git
 
 
 class DocKey(NamedTuple):
@@ -104,7 +104,7 @@ def doc_identity(path: str | Path, *, lexical: bool = False) -> DocIdentity:
 
 def _lexical_top(lexical: Path) -> Path | None:
     """Nearest ancestor of the absolute *lexical* path holding a ``.git`` (file or dir)."""
-    return next((p for p in lexical.parents if os.path.lexists(p / ".git")), None)
+    return next(lexical_repo_tops(lexical), None)
 
 
 def escapes_repo(path: str | Path) -> bool:

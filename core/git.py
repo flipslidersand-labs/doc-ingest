@@ -3,7 +3,7 @@
 import logging
 import os
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 
 _log = logging.getLogger(__name__)
@@ -19,6 +19,14 @@ def run_git(cwd: str | Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=False, env=env
     )
+
+
+def lexical_repo_tops(lexical: Path) -> Iterator[Path]:
+    """Ancestors of the absolute *lexical* path holding a ``.git`` (file or dir), nearest first.
+
+    Purely lexical: symlinks are not followed (``lexists``, so a worktree's ``.git`` file counts).
+    """
+    return (p for p in lexical.parents if os.path.lexists(p / ".git"))
 
 
 def changed_files(repo_path: str | Path = ".") -> list[Path]:

@@ -68,14 +68,16 @@ def _load_sources():
     """
     sources = _yaml.load(SOURCES_FILE.read_text()) or []
     urls = [src["url"] for src in sources]
-    dups = sorted({u for u in urls if urls.count(u) > 1})
-    if dups:  # state は URL がキーなので、重複すると状態が黙って共有される
+
+    def duplicates(items: list[str]) -> list[str]:
+        return sorted({u for u in items if items.count(u) > 1})
+
+    # state は URL がキーなので、重複すると状態が黙って共有される
+    if dups := duplicates(urls):
         raise ValueError(f"duplicate url in {SOURCES_FILE.name}: {[strip_url(u) for u in dups]}")
     # source_url は query/fragment を落として保存し、replace_points はそれで絞り込む。query だけ違う
     # 2 ソースは同じ値になり、一方の sync が他方の point を stale として消すので設定で弾く (#359)
-    shown = [strip_url(u) for u in urls]
-    clash = sorted({u for u in shown if shown.count(u) > 1})
-    if clash:
+    if clash := duplicates([strip_url(u) for u in urls]):
         raise ValueError(
             f"duplicate url in {SOURCES_FILE.name} (same after dropping query/fragment): {clash}"
         )
