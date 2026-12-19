@@ -158,7 +158,14 @@ def _client(timeout: float) -> httpx.Client:
     connection goes to the proxy and the proxy does the DNS lookup, which this guard cannot check.
     """
     transport = httpx.HTTPTransport()
-    transport._pool._network_backend = _PinnedBackend()  # httpx has no public hook for this
+    # httpx has no public hook for this. If a newer httpx/httpcore renames the attribute, a plain
+    # assignment would silently create a new one and drop the pinning, so fail loudly instead.
+    pool = getattr(transport, "_pool", None)
+    if not hasattr(pool, "_network_backend"):
+        raise RuntimeError(
+            "httpx/httpcore internals changed: DNS pinning cannot be installed (_network_backend)"
+        )
+    pool._network_backend = _PinnedBackend()
     return httpx.Client(transport=transport, timeout=timeout)
 
 
