@@ -15,7 +15,9 @@ permissions:
 
 jobs:
   pip-audit:
-    runs-on: ${{ vars.GATE_RUNNER }}
+    # fork PR のコードを self-hosted runner に乗せない(#496)。fork からの pull_request だけ
+    # GitHub-hosted に固定し、それ以外(schedule・dispatch・同一リポの PR)は GATE_RUNNER に従う。
+    runs-on: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository) && 'ubuntu-latest' || vars.GATE_RUNNER }}
     permissions:
       contents: read
     steps:
@@ -37,7 +39,7 @@ jobs:
         continue-on-error: true
         run: |
           set -o pipefail
-          uvx pip-audit --no-deps --disable-pip -r "$RUNNER_TEMP/requirements-audit.txt" 2>&1 | tee "$RUNNER_TEMP/audit.log"
+          uvx pip-audit@2.10.1 --no-deps --disable-pip -r "$RUNNER_TEMP/requirements-audit.txt" 2>&1 | tee "$RUNNER_TEMP/audit.log"
 
       - name: Report audit result
         if: always()
