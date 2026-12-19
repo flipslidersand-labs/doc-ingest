@@ -43,16 +43,46 @@ def test_same_filename_in_two_repos_gets_different_keys_and_ids(tmp_path):
     assert make_id(f"{ka.key}:0") != make_id(f"{kb.key}:0")  # #216: 以前は同一 ID
 
 
-def test_same_filename_in_same_named_directories_of_different_repos_collides(tmp_path):
-    """既知の制約 (#352, docs/design.md「Document identity」): key はリポのディレクトリ名だけで
-    作るので、親が違っても同名ディレクトリのリポは同じ key になる。現状の挙動を固定するテスト。
-    key に識別子を足す変更を入れるときは、このテストと既存 point の移行を一緒に直す。"""
+def test_same_named_directories_of_different_repos_get_different_point_ids(tmp_path):
+    """#410: file_path (key) は同じでも、id は root commit 由来の repo_id で分かれる。"""
+    from core.doc_key import doc_identity
+
     (tmp_path / "x").mkdir()
     (tmp_path / "y").mkdir()
     a, b = _repo(tmp_path / "x", "forge"), _repo(tmp_path / "y", "forge")
-    assert a != b
-    ka, kb = doc_key(a / "CLAUDE.md"), doc_key(b / "CLAUDE.md")
-    assert ka == kb == DocKey("forge", "forge/CLAUDE.md")
+    (b / "CLAUDE.md").write_text("# other root\n")
+    _git(b, "commit", "-q", "-a", "--amend", "-m", "other root")
+    ia, ib = doc_identity(a / "CLAUDE.md"), doc_identity(b / "CLAUDE.md")
+    assert ia.key == ib.key == "forge/CLAUDE.md"
+    assert ia.repo_id != ib.repo_id
+    assert make_id(f"{ia.repo_id}:{ia.rel}:0") != make_id(f"{ib.repo_id}:{ib.rel}:0")
+
+
+def test_renaming_the_directory_does_not_change_the_point_id(tmp_path):
+    from core.doc_key import doc_identity
+
+    a = _repo(tmp_path, "forge", files=("docs/a.md",))
+    before = doc_identity(a / "docs" / "a.md")
+    moved = tmp_path / "owner-forge"
+    a.rename(moved)
+    _repo_info.cache_clear()
+    after = doc_identity(moved / "docs" / "a.md")
+    assert before.key == "forge/docs/a.md" and after.key == "owner-forge/docs/a.md"
+    assert make_id(f"{before.repo_id}:{before.rel}:0") == make_id(f"{after.repo_id}:{after.rel}:0")
+    assert before.rel == after.rel == "docs/a.md"
+
+
+def test_identity_without_repo_id_falls_back(tmp_path):
+    from core.doc_key import doc_identity
+
+    f = tmp_path / "n.md"
+    f.write_text("x")
+    assert doc_identity(f) == (
+        "",
+        str(f.resolve()),
+        None,
+        None,
+    )
 
 
 def test_hook_relative_path_and_manual_absolute_path_are_the_same_key(tmp_path, monkeypatch):
