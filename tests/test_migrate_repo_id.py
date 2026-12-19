@@ -153,9 +153,10 @@ def test_apply_moves_points_with_vectors_and_is_idempotent(tmp_path):
     mig.migrate(c, ["design", "notes"], [r], apply=True, out=lambda *_: None)
     new = c.cols["design"]
     assert len(new) == 4 and not old_ids & set(new)  # 件数一致・旧 id 無し・新 id 重複無し
-    assert make_id(f"{rid}:proj/a.md:2") in new
-    vec, payload = new[make_id(f"{rid}:proj/a.md:2")]
+    assert make_id(f"{rid}:a.md:2") in new
+    vec, payload = new[make_id(f"{rid}:a.md:2")]
     assert vec == [2.0] and payload["repo_id"] == rid and payload["file_path"] == "proj/a.md"
+    assert payload["rel_path"] == "a.md"
     snapshot, writes = dict(new), c.writes
     res = mig.migrate(c, ["design", "notes"], [r], apply=True, out=lambda *_: None)
     assert c.cols["design"] == snapshot and c.writes == writes
@@ -219,7 +220,7 @@ def test_main_apply_without_paths_exits_before_connecting_or_writing(capsys):
 
 
 def _new_id(rid, path, i):
-    return make_id(f"{rid}:proj/{path}:{i}")
+    return make_id(f"{rid}:{path}:{i}")
 
 
 def test_upsert_failure_does_not_delete_old(tmp_path):

@@ -105,11 +105,48 @@ def ids_by_payload(collection: str, key: str, value: str) -> list[int]:
     """Return all point IDs where payload[key] == value (scrolls to exhaustion)."""
     from qdrant_client.models import FieldCondition, Filter, MatchValue
 
+    filt = Filter(must=[FieldCondition(key=key, match=MatchValue(value=value))])
+    return _scroll_ids(collection, filt)
+
+
+def ids_by_doc(collection: str, repo_id: str, rel_path: str, file_path: str) -> list[int]:
+    """Ids of one document: (repo_id, rel_path) match, or the legacy points (#410).
+
+    Legacy = same file_path and no repo_id yet, so ingesting before the migration script has run
+    replaces the old points instead of duplicating them.
+    """
+    from qdrant_client.models import (
+        FieldCondition,
+        Filter,
+        IsEmptyCondition,
+        MatchValue,
+        PayloadField,
+    )
+
+    filt = Filter(
+        should=[
+            Filter(
+                must=[
+                    FieldCondition(key="repo_id", match=MatchValue(value=repo_id)),
+                    FieldCondition(key="rel_path", match=MatchValue(value=rel_path)),
+                ]
+            ),
+            Filter(
+                must=[
+                    FieldCondition(key="file_path", match=MatchValue(value=file_path)),
+                    IsEmptyCondition(is_empty=PayloadField(key="repo_id")),
+                ]
+            ),
+        ]
+    )
+    return _scroll_ids(collection, filt)
+
+
+def _scroll_ids(collection: str, filt) -> list[int]:
     if not _collection_exists(collection):
         return []
     ids: list[int] = []
     offset = None
-    filt = Filter(must=[FieldCondition(key=key, match=MatchValue(value=value))])
     while True:
         records, offset = client().scroll(
             collection_name=collection,
@@ -140,6 +177,7 @@ def replace_points(
     value: str,
     points: list[dict[str, Any]],
     keep_extra_ids: Iterable[int] = (),
+    repo_scope: tuple[str, str] | None = None,
 ) -> None:
     """Replace the points of one document (payload[key] == value) with *points*.
 
@@ -147,8 +185,13 @@ def replace_points(
     the old ids that are not in the new set, so a failed distill/embed/upsert leaves the old data.
     *keep_extra_ids* are ids to keep although they are not in *points* (chunks whose distillation
     failed this time: keep their previous point instead of losing it).
+    *repo_scope* = (repo_id, rel_path) additionally matches the points of the same document under
+    another directory name, plus legacy points without repo_id whose payload[key] == value (#410).
     """
-    old_ids = ids_by_payload(collection, key, value)
+    if repo_scope is None:
+        old_ids = ids_by_payload(collection, key, value)
+    else:
+        old_ids = ids_by_doc(collection, repo_scope[0], repo_scope[1], value)
     if points:
         upsert(collection, points)
     keep = {p["id"] for p in points} | set(keep_extra_ids)

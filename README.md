@@ -119,6 +119,8 @@ Documents are now keyed `<repo>/<path-in-repo>` (stored as `file_path`, plus a `
 cd ~/projects/forge && for f in CLAUDE.md AGENTS.md docs/*.md adr/*.md ADR/*.md; do [ -f "$f" ] && ~/projects/doc-ingest/.venv/bin/doc-ingest design "$f"; done
 ```
 
+Since #410 a point's id is built from the repo's root commit (`repo_id`, first 12 hex of the SHA) and the path inside the repo (`rel_path`), both stored in the payload, so renaming the checkout directory no longer orphans points. Repos without a root commit (shallow clone, no commit, outside git) keep the old id. Move existing points with `scripts/migrate_repo_id.py <repo paths...>` (dry-run by default; see docs/design.md); ingesting before or after it does not duplicate points.
+
 ### Collections
 
 | Qdrant collection | Content |
@@ -239,6 +241,8 @@ bash scripts/install-hooks.sh --notes --uninstall   # notes 用のブロック�
 # フック導入済みの各リポで設計 doc を全件再取り込み（そのリポの中で実行。パスは cwd 配下）
 cd ~/projects/forge && for f in CLAUDE.md AGENTS.md docs/*.md adr/*.md ADR/*.md; do [ -f "$f" ] && ~/projects/doc-ingest/.venv/bin/doc-ingest design "$f"; done
 ```
+
+#410 以降、point の id は「リポの初回コミット SHA の先頭 12 桁(`repo_id`)」と「リポ内の相対パス(`rel_path`)」で決まります(どちらも payload に保存)。clone 先のディレクトリ名を変えても point は孤立しません。初回コミットが取れないリポ(shallow clone・コミット無し・git 外)は従来の id のままです。既存の point は `scripts/migrate_repo_id.py <リポのパス...>`(既定は dry-run。docs/design.md を参照)で移せます。取り込みを先にしても後にしても重複しません。
 
 ### コレクション
 
