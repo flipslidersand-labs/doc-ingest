@@ -56,17 +56,14 @@ class Settings:
     doc_ingest_base_dir: str = ""
 
     def __post_init__(self) -> None:
-        if self.embed_batch < 1:
-            # range(0, n, 0) raises an opaque ValueError and a negative step silently
-            # yields no batches (upsert() would then drop payloads) — fail loudly (#135).
-            raise ValueError(f"EMBED_BATCH must be >= 1, got {self.embed_batch}")
-        # ThreadPoolExecutor(max_workers<=0) raises ValueError; surface it at load time.
-        if self.distill_workers < 1:
-            raise ValueError(f"DISTILL_WORKERS must be >= 1, got {self.distill_workers}")
-        if self.sync_workers < 1:
-            raise ValueError(f"SYNC_WORKERS must be >= 1, got {self.sync_workers}")
-        # 0 以下だと全チャンク/全ファイル/全ダウンロードを拒否してしまう。
+        # EMBED_BATCH: range(0, n, 0) raises an opaque ValueError and a negative step silently
+        # yields no batches (upsert() would then drop payloads) — fail loudly (#135).
+        # *_WORKERS: ThreadPoolExecutor(max_workers<=0) raises ValueError; surface it at load time.
+        # MAX_*: 0 以下だと全チャンク/全ファイル/全ダウンロードを拒否してしまう。
         for env_name, value in (
+            ("EMBED_BATCH", self.embed_batch),
+            ("DISTILL_WORKERS", self.distill_workers),
+            ("SYNC_WORKERS", self.sync_workers),
             ("MAX_CHUNKS_PER_DOC", self.max_chunks_per_doc),
             ("MAX_LOCAL_BYTES", self.max_local_bytes),
             ("MAX_DOWNLOAD_BYTES", self.max_download_bytes),
@@ -75,20 +72,13 @@ class Settings:
                 raise ValueError(f"{env_name} must be >= 1, got {value}")
 
 
-def _int(env: Mapping[str, str], name: str) -> int:
+def _number(env: Mapping[str, str], name: str, kind: type[int] | type[float]) -> int | float:
     raw = env[name]
     try:
-        return int(raw)
+        return kind(raw)
     except ValueError:
-        raise ValueError(f"{name} must be an integer, got {raw!r}") from None
-
-
-def _float(env: Mapping[str, str], name: str) -> float:
-    raw = env[name]
-    try:
-        return float(raw)
-    except ValueError:
-        raise ValueError(f"{name} must be a number, got {raw!r}") from None
+        what = "an integer" if kind is int else "a number"
+        raise ValueError(f"{name} must be {what}, got {raw!r}") from None
 
 
 def load_settings(env: Mapping[str, str] | None = None) -> Settings:
@@ -111,10 +101,8 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         name = f.name.upper()
         if name not in env:
             continue
-        if f.type is int:
-            values[f.name] = _int(env, name)
-        elif f.type is float:
-            values[f.name] = _float(env, name)
+        if f.type is int or f.type is float:
+            values[f.name] = _number(env, name, f.type)
         elif f.type == (str | None):
             values[f.name] = env[name] or None  # empty -> None (e.g. no API key)
         else:
