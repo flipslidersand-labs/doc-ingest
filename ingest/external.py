@@ -138,10 +138,11 @@ class FetchResult:
     source: dict
     new_etag: str = ""
     points: list[dict] = field(default_factory=list)
+    not_modified: bool = False  # 304: 前回の取得が成功した状態から変わっていない
 
     @classmethod
-    def skipped(cls, url: str, source: dict) -> "FetchResult":
-        return cls("skipped", url, source)
+    def skipped(cls, url: str, source: dict, not_modified: bool = False) -> "FetchResult":
+        return cls("skipped", url, source, not_modified=not_modified)
 
     @classmethod
     def failed(cls, url: str, source: dict) -> "FetchResult":
@@ -189,7 +190,7 @@ def _fetch_source(source: dict, force: bool, now: str) -> FetchResult:
 
     if resp.status_code == 304:
         _log.info("up-to-date %s", shown)
-        return FetchResult.skipped(url, source)
+        return FetchResult.skipped(url, source, not_modified=True)
 
     if not resp.is_success:
         _log.warning("failed %s → HTTP %d (continuing)", shown, resp.status_code)
@@ -288,6 +289,10 @@ def _apply_result(result: FetchResult, now: str, dry_run: bool, summary: _Summar
 
     if result.status == "skipped":
         summary.skipped.append(url)
+        if result.not_modified and not dry_run and "failed_at" in source:
+            # 304 = 保存済みの内容が最新。過去の一時失敗の記録を残さない
+            source.pop("failed_at")
+            summary.changed = True
         return
 
     # status == "ready"
