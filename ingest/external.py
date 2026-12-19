@@ -23,7 +23,7 @@ from core.url_guard import (
     ResolveError,
     UnsafeURLError,
     assert_safe_url,
-    has_secret_part,
+    is_private_url,
     safe_get,
     strip_url,
 )
@@ -190,9 +190,11 @@ def _fetch_source(source: dict, force: bool, now: str) -> FetchResult:
         headers["If-None-Match"] = stored_etag
 
     use_jina = source.get("render", False)
-    if use_jina and has_secret_part(url):
-        # query/userinfo 付きの URL は第三者 (Jina) に送らない。strip した URL は別ページを取りうるので代用もしない
-        _log.warning("render: true is not allowed for a URL with query/userinfo: %s", shown)
+    if use_jina and is_private_url(url):
+        # query/userinfo/パス型トークン付きの URL は第三者 (Jina) に送らない。strip した URL は別ページを取りうるので代用もしない
+        _log.warning(
+            "render: true is not allowed for a URL with query/userinfo/path token: %s", shown
+        )
         return FetchResult.failed(url, source)
     fetch_url = JINA_BASE + url if use_jina else url
 
@@ -348,13 +350,21 @@ def _prune_removed(sources: list, dry_run: bool, summary: _Summary) -> None:
     書く _save_sources で捨てる。
     """
     keep = {strip_url(s["url"]) for s in sources}
-    stale = sorted(payload_values(COLLECTION, "source_url") - keep)
-    for url in stale:
+    try:
+        # 他ツールが同じ collection に書いた point は消さない (source で絞る, #508)
+        stored = payload_values(COLLECTION, "source_url", must={"source": "external-api"})
+    except Exception as e:  # noqa: BLE001 - 一覧の失敗で _finish_sync (保存・通知) を飛ばさない
+        _log.warning("prune list failed → %s: %s", type(e).__name__, redact_urls(e))
+        summary.failed.append("prune")
+        return
+    stale = sorted(stored - keep)
+    for stored_url in stale:
+        url = strip_url(stored_url)  # 表示用。#359 以前の query 付きの値をログに出さない
         if dry_run:
             _log.info("dry-run prune %s (not deleted)", url)
             continue
         try:
-            replace_points(COLLECTION, "source_url", url, [])
+            replace_points(COLLECTION, "source_url", stored_url, [])  # 削除は保存値で一致させる
         except Exception as e:  # noqa: BLE001 - 1 件の失敗で残りの prune を止めない
             _log.warning("prune failed %s → %s: %s", url, type(e).__name__, redact_urls(e))
             summary.failed.append(url)
