@@ -821,6 +821,26 @@ class TestApplyResult:
         assert s == {"url": "u"} and sm.skipped == ["u"] and not sm.changed
         assert sm.failed == [] and sm.synced == 0
 
+    def test_304_clears_a_stale_failed_at_and_marks_changed(self):
+        """#493: 304 = 保存済みが最新。一時失敗の記録を残さず、保存対象にする。"""
+        s = {"url": "u", "failed_at": "old"}
+        sm = _Summary()
+        _apply_result(FetchResult.skipped("u", s, not_modified=True), "T", False, sm)
+        assert "failed_at" not in s and sm.changed and sm.skipped == ["u"] and sm.failed == []
+
+    def test_other_skips_keep_failed_at(self):
+        """304 以外の skip (空本文など) は成功を意味しないので failed_at を残す。"""
+        s = {"url": "u", "failed_at": "old"}
+        sm = _Summary()
+        _apply_result(FetchResult.skipped("u", s), "T", False, sm)
+        assert s["failed_at"] == "old" and not sm.changed
+
+    def test_304_dry_run_does_not_touch_failed_at(self):
+        s = {"url": "u", "failed_at": "old"}
+        sm = _Summary()
+        _apply_result(FetchResult.skipped("u", s, not_modified=True), "T", True, sm)
+        assert s["failed_at"] == "old" and not sm.changed
+
     def test_ready_writes_and_updates_metadata(self, mocker):
         rp = mocker.patch("ingest.external.replace_points")
         s = {"url": "u", "failed_at": "old"}
@@ -1115,3 +1135,59 @@ class TestShortSectionsAreMergedNotSkipped:
         sync_external()
 
         replace.assert_not_called()
+
+
+class TestSyncPrune:
+    """#492: external.yaml から外した URL の point は --prune のときだけ消す。"""
+
+    @pytest.fixture
+    def env(self, tmp_path, monkeypatch, mocker):
+        import ingest.external as ext
+
+        cfg = tmp_path / "external.yaml"
+        cfg.write_text("- url: https://keep.example/a?t=1\n")
+        monkeypatch.setattr(ext, "SOURCES_FILE", cfg)
+        monkeypatch.setattr(ext, "STATE_FILE", tmp_path / "external.state.yaml")
+        mocker.patch("ingest.external._notify_discord")
+        mocker.patch(
+            "ingest.external._fetch_source",
+            side_effect=lambda s, f, n: FetchResult.skipped(s["url"], s),
+        )
+        mocker.patch(
+            "ingest.external.payload_values",
+            return_value={"https://keep.example/a", "https://gone.example/b"},
+        )
+        rp = mocker.patch("ingest.external.replace_points")
+        return ext, rp
+
+    def test_default_keeps_points_of_removed_urls(self, env):
+        ext, rp = env
+        ext.sync_external()
+        rp.assert_not_called()
+
+    def test_prune_deletes_only_urls_not_in_config(self, env):
+        ext, rp = env
+        assert ext.sync_external(prune=True) == 0
+        rp.assert_called_once_with(ext.COLLECTION, "source_url", "https://gone.example/b", [])
+
+    def test_prune_dry_run_deletes_nothing(self, env):
+        ext, rp = env
+        ext.sync_external(prune=True, dry_run=True)
+        rp.assert_not_called()
+
+    def test_prune_failure_is_counted_and_does_not_stop_the_rest(self, env):
+        ext, rp = env
+        rp.side_effect = RuntimeError("boom")
+        assert ext.sync_external(prune=True) == 1
+
+    def test_state_of_a_removed_url_is_dropped_so_re_adding_refetches(self, env):
+        ext, _ = env
+        from ruamel.yaml import YAML
+
+        ext.STATE_FILE.write_text(
+            "https://gone.example/b:\n  last_etag: old\nhttps://keep.example/a?t=1:\n  last_etag: k\n"
+        )
+        ext.sync_external(prune=True)
+        state = YAML().load(ext.STATE_FILE.read_text())
+        assert "https://gone.example/b" not in state
+        assert state["https://keep.example/a?t=1"]["last_etag"] == "k"

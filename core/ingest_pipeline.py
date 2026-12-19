@@ -242,7 +242,8 @@ def ingest_changed_or_file(
     Returns the failure counts so the CLI can exit non-zero for failed files (#332, #350).
     """
     now = datetime.now(UTC).isoformat()
-    sha = head_sha()
+    # --file は cwd 外のリポのファイルでありうる。そのファイルのあるリポの HEAD を記録する
+    sha = head_sha(Path(file).parent if file else ".")
     if file:
         # 検証だけに使い、取り込みには元 (未解決) のパスを渡す。解決後のパスだと symlink 判定が
         # 効かず、指す先の中身が取り込まれる (#315)
@@ -255,7 +256,13 @@ def ingest_changed_or_file(
         if not is_target(_target_relative(file)):
             _log.warning("skipping %s: not a target of the %s collection", file, collection)
             return IngestResult(files_failed=1)
-        files = [Path(file)]
+        p = Path(file)
+        # 明示指定の不存在は削除とみなさず失敗にする。削除の追従はフック (changed) 経由だけ (#492)。
+        # symlink・リポ外に解決されるパスは従来どおり symlink 自身の point を消す (#296, #352)
+        if not p.exists() and not (p.is_symlink() or escapes_repo(p)):
+            _log.warning("skipping %s: file does not exist (points are kept)", file)
+            return IngestResult(files_failed=1)
+        files = [p]
     else:
         files = changed()
     if not files:

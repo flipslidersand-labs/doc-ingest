@@ -48,16 +48,25 @@ def _collection_exists(name: str) -> bool:
 
 
 def ensure_collection(name: str) -> None:
-    if _collection_exists(name):
+    with _known_collections_lock:
+        cached = name in _known_collections
+    if cached:
         return
-    # Not found (cache warmed by _collection_exists) — create it.
+    existed = _collection_exists(name)  # cache miss: fetch from Qdrant and warm the cache
     c = client()
+    if existed:
+        # 作成直後に index 作成だけ失敗した collection を救う。create_payload_index は冪等。
+        # 他ツールの collection でも失敗しうるので、ここでの失敗は警告に留める (#493)
+        try:
+            c.create_payload_index(name, "ingested_at", field_schema=PayloadSchemaType.DATETIME)
+        except Exception as e:  # noqa: BLE001
+            _log.warning("ensure_collection: ingested_at index on %s: %s", name, type(e).__name__)
+        return
     try:
         c.create_collection(
             name,
             vectors_config=VectorParams(size=VECTOR_SIZE, distance=Distance.COSINE),
         )
-        c.create_payload_index(name, "ingested_at", field_schema=PayloadSchemaType.DATETIME)
     except UnexpectedResponse as e:
         # 409 = another process (a concurrent hook/cron run against the same
         # Qdrant) created *name* between our existence check and this call —
@@ -66,6 +75,8 @@ def ensure_collection(name: str) -> None:
             _log.info("ensure_collection: %s already created by another process", name)
         else:
             raise
+    # collection 作成と別に試す。ここで失敗しても次回は「既存」扱いで再試行される (上の分岐)
+    c.create_payload_index(name, "ingested_at", field_schema=PayloadSchemaType.DATETIME)
     with _known_collections_lock:
         _known_collections.add(name)
 
@@ -160,6 +171,29 @@ def _scroll_ids(collection: str, filt) -> list[int]:
         if offset is None:
             break
     return ids
+
+
+def payload_values(collection: str, key: str) -> set[str]:
+    """Distinct string values of payload[key] over the whole collection (scrolls to exhaustion)."""
+    if not _collection_exists(collection):
+        return set()
+    values: set[str] = set()
+    offset = None
+    while True:
+        records, offset = client().scroll(
+            collection_name=collection,
+            limit=256,
+            offset=offset,
+            with_payload=[key],
+            with_vectors=False,
+        )
+        for r in records:
+            v = (r.payload or {}).get(key)
+            if isinstance(v, str):
+                values.add(v)
+        if offset is None:
+            break
+    return values
 
 
 def delete_by_ids(collection: str, ids: list[int]) -> None:

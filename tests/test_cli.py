@@ -42,17 +42,22 @@ class TestSyncCommand:
     def test_sync_calls_sync_external(self, mocker):
         mock_sync = mocker.patch("cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync"])
-        mock_sync.assert_called_once_with(force=False, dry_run=False)
+        mock_sync.assert_called_once_with(force=False, dry_run=False, prune=False)
 
     def test_sync_force_flag(self, mocker):
         mock_sync = mocker.patch("cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync", "--force"])
-        mock_sync.assert_called_once_with(force=True, dry_run=False)
+        mock_sync.assert_called_once_with(force=True, dry_run=False, prune=False)
 
     def test_sync_dry_run_flag(self, mocker):
         mock_sync = mocker.patch("cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync", "--dry-run"])
-        mock_sync.assert_called_once_with(force=False, dry_run=True)
+        mock_sync.assert_called_once_with(force=False, dry_run=True, prune=False)
+
+    def test_sync_prune_flag(self, mocker):
+        mock_sync = mocker.patch("cli.sync_external", return_value=0)
+        CliRunner().invoke(main, ["sync", "--prune"])
+        mock_sync.assert_called_once_with(force=False, dry_run=False, prune=True)
 
 
 class TestSearchCommand:
@@ -545,6 +550,17 @@ class TestListCommand:
         assert lines[0].startswith("collection")
         ends = {self._points_col(line) for line in (lines[0], lines[2], lines[3])}
         assert len(ends) == 1  # header/rows share the same points column end
+
+    def test_none_points_count_is_shown_as_question_mark(self, mocker):
+        """#493: points_count が None でも TypeError で list 全体を落とさない。"""
+        rows = [
+            {"name": "docs", "points": None, "last_ingested": "—"},
+            {"name": "notes", "points": 5, "last_ingested": "—"},
+        ]
+        mocker.patch("core.qdrant.list_collections", return_value=rows)
+        result = CliRunner().invoke(main, ["list"])
+        assert result.exit_code == 0, result.output
+        assert "docs" in result.output and "?" in result.output and "notes" in result.output
 
     def test_header_aligns_when_all_names_shorter_than_header(self, mocker):
         rows = [

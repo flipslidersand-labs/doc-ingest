@@ -15,7 +15,7 @@ from core.chunker import MIN_CHUNK_TOKENS, cap_chunks, chunk_markdown, count_tok
 from core.config import get_settings
 from core.html import extract_markdown, looks_like_html
 from core.ids import make_id
-from core.qdrant import replace_points
+from core.qdrant import payload_values, replace_points
 from core.redact import redact_urls
 from core.retry import with_retry
 from core.schema import Collection
@@ -145,10 +145,11 @@ class FetchResult:
     source: dict
     new_etag: str = ""
     points: list[dict] = field(default_factory=list)
+    not_modified: bool = False  # 304: 前回の取得が成功した状態から変わっていない
 
     @classmethod
-    def skipped(cls, url: str, source: dict) -> "FetchResult":
-        return cls("skipped", url, source)
+    def skipped(cls, url: str, source: dict, not_modified: bool = False) -> "FetchResult":
+        return cls("skipped", url, source, not_modified=not_modified)
 
     @classmethod
     def failed(cls, url: str, source: dict) -> "FetchResult":
@@ -200,7 +201,7 @@ def _fetch_source(source: dict, force: bool, now: str) -> FetchResult:
 
     if resp.status_code == 304:
         _log.info("up-to-date %s", shown)
-        return FetchResult.skipped(url, source)
+        return FetchResult.skipped(url, source, not_modified=True)
 
     if not resp.is_success:
         _log.warning("failed %s → HTTP %d (continuing)", shown, resp.status_code)
@@ -299,6 +300,10 @@ def _apply_result(result: FetchResult, now: str, dry_run: bool, summary: _Summar
 
     if result.status == "skipped":
         summary.skipped.append(url)
+        if result.not_modified and not dry_run and "failed_at" in source:
+            # 304 = 保存済みの内容が最新。過去の一時失敗の記録を残さない
+            source.pop("failed_at")
+            summary.changed = True
         return
 
     # status == "ready"
@@ -334,9 +339,34 @@ def _finish_sync(sources: list, summary: _Summary) -> None:
     _notify_discord(summary.synced, summary.total_chunks, summary.skipped, summary.failed, ts)
 
 
-def sync_external(force: bool = False, dry_run: bool = False) -> int:
+def _prune_removed(sources: list, dry_run: bool, summary: _Summary) -> None:
+    """設定に無い source_url の point を消す (--prune 時のみ, #492)。
+
+    比べるキーは保存側と同じ strip_url 後の値。消した URL の実行状態は、設定にある URL だけを
+    書く _save_sources で捨てる。
+    """
+    keep = {strip_url(s["url"]) for s in sources}
+    stale = sorted(payload_values(COLLECTION, "source_url") - keep)
+    for url in stale:
+        if dry_run:
+            _log.info("dry-run prune %s (not deleted)", url)
+            continue
+        try:
+            replace_points(COLLECTION, "source_url", url, [])
+        except Exception as e:  # noqa: BLE001 - 1 件の失敗で残りの prune を止めない
+            _log.warning("prune failed %s → %s: %s", url, type(e).__name__, redact_urls(e))
+            summary.failed.append(url)
+            continue
+        _log.info("pruned %s from %s", url, COLLECTION)
+    if stale and not dry_run:
+        summary.changed = True  # 外した URL の state を書き戻しで捨てる
+
+
+def sync_external(force: bool = False, dry_run: bool = False, prune: bool = False) -> int:
     """Returns the number of failed sources (fetch / write failures and exceptions). A source
-    skipped because it is unchanged (ETag match) is not a failure; the CLI exits 1 on any (#350)."""
+    skipped because it is unchanged (ETag match) is not a failure; the CLI exits 1 on any (#350).
+
+    With *prune*, points of source_urls no longer in external.yaml are deleted (#492)."""
     sources = _load_sources()
     now = datetime.now(UTC).isoformat()
 
@@ -365,6 +395,9 @@ def sync_external(force: bool = False, dry_run: bool = False) -> int:
     for result in fetch_results:
         if result is not None:
             _apply_result(result, now, dry_run, summary)
+
+    if prune:
+        _prune_removed(sources, dry_run, summary)
 
     if not dry_run:
         _finish_sync(sources, summary)

@@ -825,6 +825,23 @@ class TestDnsRebinding:
         with _client(5) as client:
             assert not client._mounts
 
+    def test_client_fails_when_backend_attribute_is_missing(self, mocker):
+        """httpcore が属性名を変えたら、黙ってピン留めが外れずに例外になる。"""
+        from types import SimpleNamespace
+
+        from core.url_guard import _client
+
+        mocker.patch("httpx.HTTPTransport", return_value=SimpleNamespace(_pool=SimpleNamespace()))
+
+        with pytest.raises(RuntimeError, match="DNS pinning"):
+            _client(5)
+
+    def test_client_installs_pinned_backend(self):
+        from core.url_guard import _client, _PinnedBackend
+
+        with _client(5) as client:
+            assert isinstance(client._transport._pool._network_backend, _PinnedBackend)
+
     def test_duplicate_records_are_tried_once(self, mocker):
         import httpcore
 

@@ -166,9 +166,14 @@ def notes(file: str | None):
 @main.command()
 @click.option("--force", is_flag=True, help="Skip ETag check and re-ingest all sources")
 @click.option("--dry-run", is_flag=True, help="Show what would be ingested without writing")
-def sync(force: bool, dry_run: bool):
+@click.option(
+    "--prune",
+    is_flag=True,
+    help="Also delete points of URLs no longer in external.yaml (default: keep them)",
+)
+def sync(force: bool, dry_run: bool, prune: bool):
     """Sync external API docs (ETag-based freshness check)."""
-    failed = sync_external(force=force, dry_run=dry_run)
+    failed = sync_external(force=force, dry_run=dry_run, prune=prune)
     if failed:
         raise click.ClickException(f"{failed} source(s) failed (see warnings above)")
 
@@ -227,6 +232,11 @@ def search(query: str, collection: str, limit: int, nugget: bool, nugget_k: int)
         click.echo(f"    {preview}{suffix}")
 
 
+def _points_text(points: int | None) -> str:
+    """points_count は Qdrant が返さないことがある (None)。書式指定で落とさず "?" にする。"""
+    return "?" if points is None else str(points)
+
+
 @main.command("list")
 def list_cmd():
     """List Qdrant collections with point counts and last ingest time."""
@@ -242,7 +252,7 @@ def list_cmd():
     click.echo(f"{'collection':<{col_w}}  {'points':>6}  last_ingested")
     click.echo(f"{'-' * col_w}  {'------':>6}  {'-------------------'}")
     for r in rows:
-        click.echo(f"{r['name']:<{col_w}}  {r['points']:>6}  {r['last_ingested']}")
+        click.echo(f"{r['name']:<{col_w}}  {_points_text(r['points']):>6}  {r['last_ingested']}")
 
 
 @main.command()

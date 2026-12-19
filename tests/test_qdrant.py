@@ -141,20 +141,45 @@ def test_ensure_collection_creates_datetime_index(monkeypatch):
     )
 
 
-def test_ensure_collection_skips_index_on_existing(monkeypatch):
-    """ensure_collection() does NOT create index when collection already exists."""
+def test_ensure_collection_retries_index_on_existing(monkeypatch):
+    """既存 collection でも index 作成を (冪等に) 試す。作成直後の index 失敗を救う (#493)。"""
     monkeypatch.setattr(q, "_known_collections", set())
 
     mock_col = MagicMock()
     mock_col.name = "existing-col"
     mock_client = MagicMock()
     mock_client.get_collections.return_value.collections = [mock_col]
+    mock_client.create_payload_index.side_effect = RuntimeError("index boom")
     monkeypatch.setattr(q, "_client", mock_client)
 
-    q.ensure_collection("existing-col")
+    q.ensure_collection("existing-col")  # index の失敗は警告のみ
 
     mock_client.create_collection.assert_not_called()
-    mock_client.create_payload_index.assert_not_called()
+    mock_client.create_payload_index.assert_called_once()
+
+
+def test_ensure_collection_index_failure_after_create_is_retried_next_time(monkeypatch):
+    """create_collection 成功後に index が失敗 → 例外。次回 (既存扱い) で index を作り直す (#493)。"""
+    monkeypatch.setattr(q, "_known_collections", set())
+
+    created: list[str] = []
+    mock_client = MagicMock()
+    mock_client.get_collections.side_effect = lambda: MagicMock(
+        collections=[SimpleNamespace(name=n) for n in created]
+    )
+    mock_client.create_collection.side_effect = lambda name, **kw: created.append(name)
+    mock_client.create_payload_index.side_effect = [RuntimeError("500"), None]
+    monkeypatch.setattr(q, "_client", mock_client)
+
+    with pytest.raises(RuntimeError):
+        q.ensure_collection("half-col")
+    assert "half-col" not in q._known_collections
+
+    monkeypatch.setattr(q, "_known_collections", set())  # 次のプロセス
+    q.ensure_collection("half-col")
+
+    assert mock_client.create_collection.call_count == 1
+    assert mock_client.create_payload_index.call_count == 2
 
 
 def test_ensure_collection_409_race_is_idempotent(monkeypatch):
@@ -175,7 +200,7 @@ def test_ensure_collection_409_race_is_idempotent(monkeypatch):
     q.ensure_collection("racy-col")  # must not raise
 
     assert "racy-col" in q._known_collections
-    mock_client.create_payload_index.assert_not_called()  # skipped after the 409
+    mock_client.create_payload_index.assert_called_once()  # 冪等なので 409 でも試す (#493)
 
 
 def test_ensure_collection_non_409_error_propagates(monkeypatch):

@@ -60,10 +60,9 @@ class TestIngestNotesNoFiles:
 
 
 class TestIngestNotesFileArg:
-    def test_nonexistent_explicit_file_removes_its_points_and_ingests_nothing(
-        self, mocker, tmp_path
-    ):
-        """#217: 存在しないファイル (= 削除・リネームされた) は、検索に出続けないよう point を消す。"""
+    def test_nonexistent_explicit_file_is_a_failure_and_keeps_its_points(self, mocker, tmp_path):
+        """#492: 明示指定の不存在は削除とみなさない (別ブランチの worktree で point が消える)。
+        削除の追従はフック (changed_files) 経由だけ (#217)。"""
         missing = tmp_path / "10-projects" / "ghost.md"  # never created
         override_settings(doc_ingest_base_dir=str(tmp_path))  # 判定は base 相対で行う (#360)
         mocker.patch("core.ingest_pipeline.assert_safe_path", return_value=missing)
@@ -74,10 +73,52 @@ class TestIngestNotesFileArg:
 
         from ingest.notes import ingest_notes
 
-        ingest_notes(file=str(missing))
+        result = ingest_notes(file=str(missing))
 
+        assert result.files_failed == 1
         mock_upsert.assert_not_called()
-        mock_delete.assert_called_once_with("notes", ["p1", "p2"])
+        mock_delete.assert_not_called()
+
+    def test_hook_path_that_no_longer_exists_still_removes_its_points(self, mocker, tmp_path):
+        """#217: フック (changed) 経由の不存在パスは従来どおり削除として point を消す。"""
+        missing = tmp_path / "10-projects" / "ghost.md"
+        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
+        mocker.patch("core.qdrant.upsert")
+        mocker.patch("core.qdrant.ids_by_payload", return_value=["p1"])
+        mock_delete = mocker.patch("core.qdrant.delete_by_ids")
+
+        from core.ingest_pipeline import ingest_changed_or_file
+        from ingest.notes import COLLECTION
+
+        ingest_changed_or_file(
+            None,
+            is_target=lambda p: True,
+            changed=lambda: [missing],
+            collection=COLLECTION,
+            source_label="s",
+            distill_fn=str,
+            nothing_msg="n",
+        )
+        mock_delete.assert_called_once_with("notes", ["p1"])
+
+    def test_explicit_dangling_symlink_still_removes_its_own_points(self, mocker, tmp_path):
+        """#296/#352: symlink は明示指定でも従来どおり symlink 自身の point を消す。"""
+        (tmp_path / "10-projects").mkdir()
+        link = tmp_path / "10-projects" / "gone.md"
+        link.symlink_to(tmp_path / "10-projects" / "missing-target.md")
+        override_settings(doc_ingest_base_dir=str(tmp_path))
+        mocker.patch("core.ingest_pipeline.assert_safe_path", return_value=link)
+        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
+        mocker.patch("core.qdrant.upsert")
+        mocker.patch("core.qdrant.ids_by_payload", return_value=["p1"])
+        mock_delete = mocker.patch("core.qdrant.delete_by_ids")
+
+        from ingest.notes import ingest_notes
+
+        result = ingest_notes(file=str(link))
+
+        assert result.files_failed == 0
+        mock_delete.assert_called_once_with("notes", ["p1"])
 
     def test_nonexistent_file_without_points_deletes_nothing(self, mocker, tmp_path):
         missing = tmp_path / "10-projects" / "ghost.md"
@@ -219,7 +260,13 @@ class TestIngestNotesIsLocalOnly:
 class TestExplicitFile:
     """#264: 手動実行の file 指定経路 (assert_safe_path 経由) の接続点を固定する。"""
 
-    def test_file_goes_through_assert_safe_path_and_skips_changed_files(self, mocker):
+    def test_file_goes_through_assert_safe_path_and_skips_changed_files(
+        self, mocker, tmp_path, monkeypatch
+    ):
+        (tmp_path / "10-projects").mkdir()
+        (tmp_path / "10-projects" / "a.md").write_text("x")  # 不存在の明示指定は失敗になる (#492)
+        monkeypatch.chdir(tmp_path)
+        override_settings(doc_ingest_base_dir=str(tmp_path))
         resolved = Path("/resolved/10-projects/a.md")
         safe = mocker.patch("core.ingest_pipeline.assert_safe_path", return_value=resolved)
         mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
