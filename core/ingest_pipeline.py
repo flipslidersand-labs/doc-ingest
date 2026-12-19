@@ -18,7 +18,7 @@ from core.chunker import cap_chunks, chunk_markdown
 from core.config import get_settings
 from core.distiller import DistillError
 from core.doc_key import doc_identity, escapes_repo
-from core.git import changed_files, head_sha, resolve_from_cwd
+from core.git import changed_files, head_sha, lexical_repo_tops, resolve_from_cwd
 from core.ids import make_id
 from core.path_guard import _allowed_base, assert_safe_path
 from core.qdrant import replace_points
@@ -201,9 +201,7 @@ def _target_relative(file: str) -> Path:
     lexical = Path(os.path.abspath(file))
     top = None
     via_link = None
-    for p in lexical.parents:
-        if not os.path.lexists(p / ".git"):
-            continue
+    for p in lexical_repo_tops(lexical):
         if not os.path.islink(p):
             top = p
             break
