@@ -173,6 +173,29 @@ def _scroll_ids(collection: str, filt) -> list[int]:
     return ids
 
 
+def payload_values(collection: str, key: str) -> set[str]:
+    """Distinct string values of payload[key] over the whole collection (scrolls to exhaustion)."""
+    if not _collection_exists(collection):
+        return set()
+    values: set[str] = set()
+    offset = None
+    while True:
+        records, offset = client().scroll(
+            collection_name=collection,
+            limit=256,
+            offset=offset,
+            with_payload=[key],
+            with_vectors=False,
+        )
+        for r in records:
+            v = (r.payload or {}).get(key)
+            if isinstance(v, str):
+                values.add(v)
+        if offset is None:
+            break
+    return values
+
+
 def delete_by_ids(collection: str, ids: list[int]) -> None:
     """Delete points by explicit ID list."""
     if not ids:

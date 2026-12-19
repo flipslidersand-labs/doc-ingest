@@ -42,17 +42,22 @@ class TestSyncCommand:
     def test_sync_calls_sync_external(self, mocker):
         mock_sync = mocker.patch("cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync"])
-        mock_sync.assert_called_once_with(force=False, dry_run=False)
+        mock_sync.assert_called_once_with(force=False, dry_run=False, prune=False)
 
     def test_sync_force_flag(self, mocker):
         mock_sync = mocker.patch("cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync", "--force"])
-        mock_sync.assert_called_once_with(force=True, dry_run=False)
+        mock_sync.assert_called_once_with(force=True, dry_run=False, prune=False)
 
     def test_sync_dry_run_flag(self, mocker):
         mock_sync = mocker.patch("cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync", "--dry-run"])
-        mock_sync.assert_called_once_with(force=False, dry_run=True)
+        mock_sync.assert_called_once_with(force=False, dry_run=True, prune=False)
+
+    def test_sync_prune_flag(self, mocker):
+        mock_sync = mocker.patch("cli.sync_external", return_value=0)
+        CliRunner().invoke(main, ["sync", "--prune"])
+        mock_sync.assert_called_once_with(force=False, dry_run=False, prune=True)
 
 
 class TestSearchCommand:
