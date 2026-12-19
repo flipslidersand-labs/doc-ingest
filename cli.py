@@ -277,7 +277,7 @@ def pdf(path: str, tags: str, allow_cloud: bool):
         )
     except UnsafeURLError as e:
         raise click.ClickException(f"取り込めない URL です: {_clean(redact_urls(e))}")
-    except PermissionError as e:  # base 外のパス
+    except PermissionError as e:  # 読み取り権限が無いなど (ローカル PDF は path_guard の対象外)
         raise click.ClickException(f"読み込みが許可されていません: {redact_urls(e)}") from e
     except ValueError as e:  # 不正 URL (urlsplit) など。URL の query は伏せる
         raise click.ClickException(f"入力が不正です: {redact_urls(e)}") from e

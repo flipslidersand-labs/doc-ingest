@@ -19,7 +19,14 @@ from core.qdrant import payload_values, replace_points
 from core.redact import redact_urls
 from core.retry import with_retry
 from core.schema import Collection
-from core.url_guard import ResolveError, UnsafeURLError, assert_safe_url, safe_get, strip_url
+from core.url_guard import (
+    ResolveError,
+    UnsafeURLError,
+    assert_safe_url,
+    has_secret_part,
+    safe_get,
+    strip_url,
+)
 
 _log = logging.getLogger(__name__)
 
@@ -181,6 +188,10 @@ def _fetch_source(source: dict, force: bool, now: str) -> FetchResult:
         headers["If-None-Match"] = stored_etag
 
     use_jina = source.get("render", False)
+    if use_jina and has_secret_part(url):
+        # query/userinfo 付きの URL は第三者 (Jina) に送らない。strip した URL は別ページを取りうるので代用もしない
+        _log.warning("render: true is not allowed for a URL with query/userinfo: %s", shown)
+        return FetchResult.failed(url, source)
     fetch_url = JINA_BASE + url if use_jina else url
 
     resp = _fetch_with_retry(fetch_url, headers)

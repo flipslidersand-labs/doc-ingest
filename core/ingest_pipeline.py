@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 
+from qdrant_client.http.exceptions import UnexpectedResponse
+
 from core.chunker import cap_chunks, chunk_markdown
 from core.config import get_settings
 from core.distiller import DistillError
@@ -20,6 +22,7 @@ from core.git import changed_files, head_sha, resolve_from_cwd
 from core.ids import make_id
 from core.path_guard import _allowed_base, assert_safe_path
 from core.qdrant import replace_points
+from core.redact import redact_urls
 
 _log = logging.getLogger(__name__)
 
@@ -150,7 +153,12 @@ def ingest_markdown_files(
                 )
             except Exception as e:  # noqa: BLE001
                 files_failed += 1
-                _log.warning("failed to ingest %s: %s: %s", path, type(e).__name__, e)
+                # str(UnexpectedResponse) は応答本文を含む。状態コードだけ出す (#449)。他は URL を伏せる
+                if isinstance(e, UnexpectedResponse):
+                    detail = f"HTTP {e.status_code} {e.reason_phrase or ''}".strip()
+                else:
+                    detail = redact_urls(e)
+                _log.warning("failed to ingest %s: %s: %s", path, type(e).__name__, detail)
                 _log.debug("traceback for %s", path, exc_info=True)
     return IngestResult(files_failed=files_failed, chunks_skipped=chunks_skipped)
 
