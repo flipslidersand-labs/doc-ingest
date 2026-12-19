@@ -87,7 +87,7 @@ def _embed_batch(texts: list[str], mode: Mode = "index") -> list[list[float]]:
     cfg = get_settings()
 
     urls = [u for u in [cfg.embed_url, cfg.embed_fallback_url] if u]
-    last_exc: Exception = RuntimeError("no EMBED_URL configured")
+    last_exc: Exception = EmbeddingError("no EMBED_URL configured (set EMBED_URL)")
     for url in urls:
 
         def _log_retry(attempt: int, e: Exception, url: str = url) -> None:

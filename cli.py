@@ -227,6 +227,11 @@ def search(query: str, collection: str, limit: int, nugget: bool, nugget_k: int)
         click.echo(f"    {preview}{suffix}")
 
 
+def _points_text(points: int | None) -> str:
+    """points_count は Qdrant が返さないことがある (None)。書式指定で落とさず "?" にする。"""
+    return "?" if points is None else str(points)
+
+
 @main.command("list")
 def list_cmd():
     """List Qdrant collections with point counts and last ingest time."""
@@ -242,7 +247,7 @@ def list_cmd():
     click.echo(f"{'collection':<{col_w}}  {'points':>6}  last_ingested")
     click.echo(f"{'-' * col_w}  {'------':>6}  {'-------------------'}")
     for r in rows:
-        click.echo(f"{r['name']:<{col_w}}  {r['points']:>6}  {r['last_ingested']}")
+        click.echo(f"{r['name']:<{col_w}}  {_points_text(r['points']):>6}  {r['last_ingested']}")
 
 
 @main.command()

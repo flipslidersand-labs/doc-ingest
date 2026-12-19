@@ -821,6 +821,26 @@ class TestApplyResult:
         assert s == {"url": "u"} and sm.skipped == ["u"] and not sm.changed
         assert sm.failed == [] and sm.synced == 0
 
+    def test_304_clears_a_stale_failed_at_and_marks_changed(self):
+        """#493: 304 = 保存済みが最新。一時失敗の記録を残さず、保存対象にする。"""
+        s = {"url": "u", "failed_at": "old"}
+        sm = _Summary()
+        _apply_result(FetchResult.skipped("u", s, not_modified=True), "T", False, sm)
+        assert "failed_at" not in s and sm.changed and sm.skipped == ["u"] and sm.failed == []
+
+    def test_other_skips_keep_failed_at(self):
+        """304 以外の skip (空本文など) は成功を意味しないので failed_at を残す。"""
+        s = {"url": "u", "failed_at": "old"}
+        sm = _Summary()
+        _apply_result(FetchResult.skipped("u", s), "T", False, sm)
+        assert s["failed_at"] == "old" and not sm.changed
+
+    def test_304_dry_run_does_not_touch_failed_at(self):
+        s = {"url": "u", "failed_at": "old"}
+        sm = _Summary()
+        _apply_result(FetchResult.skipped("u", s, not_modified=True), "T", True, sm)
+        assert s["failed_at"] == "old" and not sm.changed
+
     def test_ready_writes_and_updates_metadata(self, mocker):
         rp = mocker.patch("ingest.external.replace_points")
         s = {"url": "u", "failed_at": "old"}

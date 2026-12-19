@@ -132,6 +132,14 @@ def test_fallback_on_501(monkeypatch):
     assert primary_calls["n"] == 1  # no retry on 501
 
 
+def test_no_url_configured_raises_embedding_error():
+    """#493: 素の RuntimeError だと CLI の _runtime_failures が捕まえずトレースバックになる。"""
+    override_settings(embed_url="", embed_fallback_url="")
+
+    with pytest.raises(emb.EmbeddingError, match="EMBED_URL"):
+        emb.embed(["test"])
+
+
 @respx.mock
 def test_no_fallback_when_unset(monkeypatch):
     """When EMBED_FALLBACK_URL is empty, error propagates as before."""
