@@ -11,10 +11,11 @@ Files outside any git repo fall back to their absolute path (repo = "").
 """
 
 import os
-import subprocess
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
+
+from core.git import run_git
 
 
 class DocKey(NamedTuple):
@@ -23,11 +24,7 @@ class DocKey(NamedTuple):
 
 
 def _git(cwd: Path, *args: str) -> str | None:
-    # フック内で git が設定する GIT_DIR 等を引き継ぐと -C が無視され、別リポを見てしまう (#314)
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
-    r = subprocess.run(
-        ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=False, env=env
-    )
+    r = run_git(cwd, *args)
     return r.stdout.strip() if r.returncode == 0 and r.stdout.strip() else None
 
 
@@ -105,6 +102,11 @@ def doc_identity(path: str | Path, *, lexical: bool = False) -> DocIdentity:
     return DocIdentity(dk.repo, dk.key, repo_id, dk.key[len(dk.repo) + 1 :])
 
 
+def _lexical_top(lexical: Path) -> Path | None:
+    """Nearest ancestor of the absolute *lexical* path holding a ``.git`` (file or dir)."""
+    return next((p for p in lexical.parents if os.path.lexists(p / ".git")), None)
+
+
 def escapes_repo(path: str | Path) -> bool:
     """True if *path* sits inside a git repo but resolves, through symlinks, to somewhere outside it.
 
@@ -114,7 +116,7 @@ def escapes_repo(path: str | Path) -> bool:
     A path outside every git repo cannot "escape" one, so it is not flagged here.
     """
     lexical = Path(os.path.abspath(path))
-    top = next((p for p in lexical.parents if os.path.lexists(p / ".git")), None)
+    top = _lexical_top(lexical)
     if top is None:
         return False
     try:
@@ -136,7 +138,7 @@ def lexical_doc_key(path: str | Path) -> DocKey:
     リポの検出は ``escapes_repo`` と同じく字面のパスで ``.git`` を探す。見つからなければ ``doc_key``。
     """
     lexical = Path(os.path.abspath(path))
-    top = next((p for p in lexical.parents if os.path.lexists(p / ".git")), None)
+    top = _lexical_top(lexical)
     info = _repo_info(top) if top is not None else None
     if info is None:
         return doc_key(path)

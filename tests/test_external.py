@@ -1135,3 +1135,59 @@ class TestShortSectionsAreMergedNotSkipped:
         sync_external()
 
         replace.assert_not_called()
+
+
+class TestSyncPrune:
+    """#492: external.yaml から外した URL の point は --prune のときだけ消す。"""
+
+    @pytest.fixture
+    def env(self, tmp_path, monkeypatch, mocker):
+        import ingest.external as ext
+
+        cfg = tmp_path / "external.yaml"
+        cfg.write_text("- url: https://keep.example/a?t=1\n")
+        monkeypatch.setattr(ext, "SOURCES_FILE", cfg)
+        monkeypatch.setattr(ext, "STATE_FILE", tmp_path / "external.state.yaml")
+        mocker.patch("ingest.external._notify_discord")
+        mocker.patch(
+            "ingest.external._fetch_source",
+            side_effect=lambda s, f, n: FetchResult.skipped(s["url"], s),
+        )
+        mocker.patch(
+            "ingest.external.payload_values",
+            return_value={"https://keep.example/a", "https://gone.example/b"},
+        )
+        rp = mocker.patch("ingest.external.replace_points")
+        return ext, rp
+
+    def test_default_keeps_points_of_removed_urls(self, env):
+        ext, rp = env
+        ext.sync_external()
+        rp.assert_not_called()
+
+    def test_prune_deletes_only_urls_not_in_config(self, env):
+        ext, rp = env
+        assert ext.sync_external(prune=True) == 0
+        rp.assert_called_once_with(ext.COLLECTION, "source_url", "https://gone.example/b", [])
+
+    def test_prune_dry_run_deletes_nothing(self, env):
+        ext, rp = env
+        ext.sync_external(prune=True, dry_run=True)
+        rp.assert_not_called()
+
+    def test_prune_failure_is_counted_and_does_not_stop_the_rest(self, env):
+        ext, rp = env
+        rp.side_effect = RuntimeError("boom")
+        assert ext.sync_external(prune=True) == 1
+
+    def test_state_of_a_removed_url_is_dropped_so_re_adding_refetches(self, env):
+        ext, _ = env
+        from ruamel.yaml import YAML
+
+        ext.STATE_FILE.write_text(
+            "https://gone.example/b:\n  last_etag: old\nhttps://keep.example/a?t=1:\n  last_etag: k\n"
+        )
+        ext.sync_external(prune=True)
+        state = YAML().load(ext.STATE_FILE.read_text())
+        assert "https://gone.example/b" not in state
+        assert state["https://keep.example/a?t=1"]["last_etag"] == "k"

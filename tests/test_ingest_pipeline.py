@@ -473,6 +473,8 @@ class TestIngestChangedOrFile:
     def _run(mocker, file, changed):
         from pathlib import Path
 
+        # 不存在の明示指定は失敗になる (#492)。ここでは存在するものとして扱う
+        mocker.patch("core.ingest_pipeline.Path.exists", return_value=True)
         mocker.patch("core.ingest_pipeline.head_sha", return_value="abc1234")
         safe = mocker.patch("core.ingest_pipeline.assert_safe_path", return_value=Path("safe.md"))
         ingest = mocker.patch(
@@ -496,6 +498,7 @@ class TestIngestChangedOrFile:
         from pathlib import Path
 
         head = mocker.patch("core.ingest_pipeline.head_sha", return_value="abc1234")
+        mocker.patch("core.ingest_pipeline.Path.exists", return_value=True)  # #492
         mocker.patch("core.ingest_pipeline.assert_safe_path", return_value=Path("safe.md"))
         ingest = mocker.patch(
             "core.ingest_pipeline.ingest_markdown_files", return_value=IngestResult()
