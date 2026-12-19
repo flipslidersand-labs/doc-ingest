@@ -8,14 +8,32 @@ from pathlib import Path
 
 _log = logging.getLogger(__name__)
 
+# Variables that make git operate on a repo other than the one ``-C`` names.
+_REPO_SELECTING_ENV = frozenset(
+    {
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_COMMON_DIR",
+        "GIT_NAMESPACE",
+        "GIT_PREFIX",
+        "GIT_QUARANTINE_PATH",
+    }
+)
+
 
 def run_git(cwd: str | Path, *args: str) -> subprocess.CompletedProcess[str]:
-    """``git -C cwd *args`` with ``GIT_*`` dropped from the environment.
+    """``git -C cwd *args`` with the repo-selecting ``GIT_*`` variables dropped.
 
     Inside a hook git sets GIT_DIR etc., which would make ``-C`` be ignored and point at
-    another repo (#314).
+    another repo (#314). Only those variables are dropped (``_REPO_SELECTING_ENV``);
+    ``GIT_CONFIG_COUNT``/``GIT_CONFIG_KEY_*``/``GIT_CONFIG_PARAMETERS`` are kept because
+    containers pass ``safe.directory`` that way, and without it git fails with "dubious
+    ownership" and nothing is ingested (#509). They do not change which repo is used.
     """
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    env = {k: v for k, v in os.environ.items() if k not in _REPO_SELECTING_ENV}
     return subprocess.run(
         ["git", "-C", str(cwd), *args], capture_output=True, text=True, check=False, env=env
     )

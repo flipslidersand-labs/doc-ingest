@@ -240,8 +240,6 @@ def ingest_changed_or_file(
     Returns the failure counts so the CLI can exit non-zero for failed files (#332, #350).
     """
     now = datetime.now(UTC).isoformat()
-    # --file は cwd 外のリポのファイルでありうる。そのファイルのあるリポの HEAD を記録する
-    sha = head_sha(Path(file).parent if file else ".")
     if file:
         # 検証だけに使い、取り込みには元 (未解決) のパスを渡す。解決後のパスだと symlink 判定が
         # 効かず、指す先の中身が取り込まれる (#315)
@@ -263,6 +261,9 @@ def ingest_changed_or_file(
         files = [p]
     else:
         files = changed()
+    # --file は cwd 外のリポのファイルでありうる。そのファイルのあるリポの HEAD を記録する。
+    # パス検証の前に走らせると base dir 外・symlink 先の未検証ディレクトリで git が動く (#509)
+    sha = head_sha(Path(file).parent if file else ".")
     if not files:
         _log.debug(nothing_msg)
         return IngestResult()
