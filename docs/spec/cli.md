@@ -83,6 +83,11 @@ Ingest a PDF into the `research` collection. `PATH` is a local path or, in the i
 (`ingest/pdf.py`), an `http...` URL (downloaded through `core.url_guard.safe_download`); the
 help text only mentions local files.
 
+A PDF that cannot be opened or read (corrupt, empty, encrypted, or a page whose text extraction
+raises) becomes the one-line error `Error: PDF を開けません: ...` (exit code 1). A PDF with zero
+pages, or with no extractable text, is not a failure: only a `no text extracted` warning is logged,
+nothing is written, and the exit code is `0`.
+
 | Argument / option | Default | Description |
 |-------------------|---------|-------------|
 | `PATH` (required) | - | Local PDF path or URL. |

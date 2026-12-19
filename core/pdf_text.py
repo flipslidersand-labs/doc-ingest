@@ -33,7 +33,9 @@ def extract_pdf_text(source: Path | bytes, limit: int | None = None) -> str:
                 n += len(pages[-1]) + 2
                 if limit is not None and n >= limit:
                     break
-        except ValueError as e:  # 暗号化 PDF は "document closed or encrypted" で落ちる
-            raise ValueError(f"PDF を開けません: {' '.join(str(e).split())}") from e
+        except (ValueError, RuntimeError) as e:
+            # 暗号化 PDF は ValueError ("document closed or encrypted")、壊れたページは RuntimeError
+            reason = " ".join(str(e).split()) or type(e).__name__
+            raise ValueError(f"PDF を開けません: {reason}") from e
     text = "\n\n".join(pages)
     return text if limit is None else text[:limit]
