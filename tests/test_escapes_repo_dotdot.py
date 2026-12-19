@@ -86,3 +86,38 @@ def test_file_option_with_widened_base_dir_does_not_ingest_it(env, mocker, monke
         nothing_msg="none",
     )
     assert not any(SECRET in t for t in seen)
+
+
+def test_dotdot_file_does_not_run_git(env, mocker, monkeypatch):
+    head = mocker.patch("core.ingest_pipeline.head_sha", return_value="abc1234")
+    override_settings(doc_ingest_base_dir=str(env.parent))
+    monkeypatch.chdir(env)
+    result = ingest_changed_or_file(
+        "link/../secret.md",
+        is_target=lambda p: True,
+        changed=list,
+        collection="design",
+        source_label="d",
+        distill_fn=lambda t: t,
+        nothing_msg="none",
+    )
+    assert result.files_failed == 1
+    head.assert_not_called()
+
+
+def test_file_outside_base_dir_does_not_run_git(env, mocker, monkeypatch):
+    head = mocker.patch("core.ingest_pipeline.head_sha", return_value="abc1234")
+    override_settings(doc_ingest_base_dir=str(env))
+    monkeypatch.chdir(env)
+    outside = env.parent / "elsewhere" / "secret.md"
+    with pytest.raises(PermissionError):
+        ingest_changed_or_file(
+            str(outside),
+            is_target=lambda p: True,
+            changed=list,
+            collection="design",
+            source_label="d",
+            distill_fn=lambda t: t,
+            nothing_msg="none",
+        )
+    head.assert_not_called()

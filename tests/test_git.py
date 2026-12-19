@@ -4,7 +4,7 @@ import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from core.git import changed_files, head_sha
+from core.git import changed_files, head_sha, run_git
 
 
 def _make_result(returncode: int, stdout: str = "", stderr: str = "") -> MagicMock:
@@ -248,3 +248,38 @@ class TestRunFromASubdirectory:
         with caplog.at_level(logging.WARNING, logger="core.git"):
             assert changed_matching(lambda p: True) == []
         assert any("repo root" in r.message for r in caplog.records)
+
+
+class TestRunGitEnv:
+    def _env_seen(self, monkeypatch, **env):
+        for k, v in env.items():
+            monkeypatch.setenv(k, v)
+        with patch("subprocess.run", return_value=_make_result(0, "")) as run:
+            run_git("/repo", "status")
+        return run.call_args.kwargs["env"]
+
+    def test_repo_selecting_vars_are_dropped(self, monkeypatch):
+        names = [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_COMMON_DIR",
+        ]
+        seen = self._env_seen(monkeypatch, **dict.fromkeys(names, "/elsewhere"))
+        assert not set(names) & set(seen)
+
+    def test_git_config_vars_are_kept(self, monkeypatch):
+        # safe.directory passed this way must survive, or git fails with "dubious ownership"
+        seen = self._env_seen(
+            monkeypatch,
+            GIT_CONFIG_COUNT="1",
+            GIT_CONFIG_KEY_0="safe.directory",
+            GIT_CONFIG_VALUE_0="*",
+            GIT_CONFIG_PARAMETERS="'safe.directory=*'",
+        )
+        assert seen["GIT_CONFIG_COUNT"] == "1"
+        assert seen["GIT_CONFIG_KEY_0"] == "safe.directory"
+        assert seen["GIT_CONFIG_VALUE_0"] == "*"
+        assert seen["GIT_CONFIG_PARAMETERS"] == "'safe.directory=*'"
