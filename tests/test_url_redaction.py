@@ -12,8 +12,8 @@ import pytest
 import respx
 from click.testing import CliRunner
 
-from cli import main
-from core.url_guard import UnsafeURLError, assert_safe_url, safe_download, safe_get
+from doc_ingest.cli import main
+from doc_ingest.core.url_guard import UnsafeURLError, assert_safe_url, safe_download, safe_get
 
 SECRET = "SIGNEDSECRET123"
 QS = f"?X-Amz-Signature={SECRET}&token={SECRET}#frag-{SECRET}"
@@ -34,7 +34,7 @@ def _no_real_network(mocker):
             return real(host, *a, **kw)
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
 
-    mocker.patch("core.url_guard.socket.getaddrinfo", side_effect=fake)
+    mocker.patch("doc_ingest.core.url_guard.socket.getaddrinfo", side_effect=fake)
     with respx.mock:
         yield
 
@@ -155,7 +155,7 @@ class TestCliHidesQuery:
 
 def test_arxiv_pdf_fetch_failure_log_has_no_query(caplog, mocker):
     """arXiv PDF が署名付き URL へリダイレクトして失敗しても、警告ログに query を出さない。"""
-    from ingest.arxiv import _fetch_pdf_text
+    from doc_ingest.ingest.arxiv import _fetch_pdf_text
 
     respx.get("https://arxiv.org/pdf/1706.03762").mock(
         return_value=httpx.Response(302, headers={"location": f"https://cdn.example.com/x{QS}"})
@@ -172,7 +172,7 @@ def test_search_embed_all_urls_fail_has_no_query_and_no_traceback(mocker, caplog
     """#431: EMBED_URL / fallback が全部 500 のとき、search は 1 行エラー (終了コード 1) で、
     URL の query・userinfo も traceback も、リトライ・fallback の警告ログにも出さない。
     EMBED_RETRIES は既定のまま (リトライ警告ログも通す)。"""
-    from core.config import get_settings
+    from doc_ingest.core.config import get_settings
     from tests.conftest import override_settings
 
     mocker.patch("time.sleep")
@@ -182,10 +182,10 @@ def test_search_embed_all_urls_fail_has_no_query_and_no_traceback(mocker, caplog
     assert get_settings().embed_url == primary
     respx.post(primary.split("?")[0]).mock(return_value=httpx.Response(500))
     respx.post(fallback.split("?")[0]).mock(return_value=httpx.Response(500))
-    mocker.patch("core.qdrant.ensure_collection")
+    mocker.patch("doc_ingest.core.qdrant.ensure_collection")
 
     # 実運用と同じく root は WARNING のまま (httpx 自身の INFO ログは出ない)。自パッケージだけ見る
-    with caplog.at_level(logging.DEBUG, logger="core"):
+    with caplog.at_level(logging.DEBUG, logger="doc_ingest.core"):
         result = CliRunner().invoke(main, ["search", "q"])
 
     assert result.exit_code == 1
@@ -223,8 +223,8 @@ def _reset_httpx_loggers():
 def test_verbose_httpx_log_has_no_query_or_userinfo(command, mocker, caplog, _reset_httpx_loggers):
     """#438: httpx 自身の INFO ログ (`HTTP Request: POST <生の URL>`) は root が INFO 以下でも、
     `-v` を付けても出さない (httpx / httpcore を WARNING に固定)。"""
-    from core.config import get_settings
-    from core.embedding import embed
+    from doc_ingest.core.config import get_settings
+    from doc_ingest.core.embedding import embed
     from tests.conftest import override_settings
 
     mocker.patch("time.sleep")
@@ -232,9 +232,9 @@ def test_verbose_httpx_log_has_no_query_or_userinfo(command, mocker, caplog, _re
     override_settings(embed_url=url, embed_fallback_url="")
     assert get_settings().embed_url == url
     respx.post(url.split("?")[0]).mock(return_value=httpx.Response(500))
-    mocker.patch("core.qdrant.ensure_collection")
+    mocker.patch("doc_ingest.core.qdrant.ensure_collection")
     # design は対象ファイル探索を迂回して、実際の embed (= httpx 呼び出し) だけ通す
-    mocker.patch("cli.ingest_design_docs", side_effect=lambda _f: embed(["x"]) and 0)
+    mocker.patch("doc_ingest.cli.ingest_design_docs", side_effect=lambda _f: embed(["x"]) and 0)
     args = ["-v", "search", "q"] if command == "search" else ["-v", "design"]
 
     with caplog.at_level(logging.INFO):  # root を INFO にした環境 (cron など) を再現

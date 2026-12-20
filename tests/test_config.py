@@ -1,9 +1,9 @@
-"""Tests for core/config.py (#261)."""
+"""Tests for doc_ingest/core/config.py (#261)."""
 
 import pytest
 
-from core import config
-from core.config import Settings, load_settings
+from doc_ingest.core import config
+from doc_ingest.core.config import Settings, load_settings
 
 
 @pytest.fixture(autouse=True)
@@ -187,7 +187,7 @@ def test_doc_ingest_base_dir_defaults_to_empty():
 
 def test_removed_embed_backend_warns_once_per_load(caplog):
     """#320: 撤去済みの EMBED_BACKEND が設定されていたら警告する。読み込みは失敗させない。"""
-    with caplog.at_level("WARNING", logger="core.config"):
+    with caplog.at_level("WARNING", logger="doc_ingest.core.config"):
         s = load_settings({"EMBED_BACKEND": "onnx_gpu"})
     assert s == Settings()
     msgs = [r.getMessage() for r in caplog.records if "EMBED_BACKEND" in r.getMessage()]
@@ -196,7 +196,7 @@ def test_removed_embed_backend_warns_once_per_load(caplog):
 
 
 def test_no_warning_without_embed_backend(caplog):
-    with caplog.at_level("WARNING", logger="core.config"):
+    with caplog.at_level("WARNING", logger="doc_ingest.core.config"):
         load_settings({})
     assert not [r for r in caplog.records if "EMBED_BACKEND" in r.getMessage()]
 
@@ -329,8 +329,8 @@ def test_float_and_int_accept_the_same_spellings_as_before():
 
 def test_env_none_loads_the_checkout_dotenv_regardless_of_cwd(monkeypatch):
     # #510: the post-commit hook runs with cwd = the committed repo; .env must still be
-    # DOC_INGEST_DIR/.env (the dir above core/), not whatever find_dotenv() walks to.
+    # DOC_INGEST_DIR/.env (the dir above doc_ingest/), not whatever find_dotenv() walks to.
     seen = {}
     monkeypatch.setattr(config, "load_dotenv", lambda *a, **k: seen.update(k))
     load_settings()
-    assert seen["dotenv_path"] == config.Path(config.__file__).resolve().parent.parent / ".env"
+    assert seen["dotenv_path"] == config.Path(config.__file__).resolve().parents[2] / ".env"

@@ -15,7 +15,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
-from core.git import lexical_repo_tops, run_git
+from doc_ingest.core.git import lexical_repo_tops, run_git
 
 
 class DocKey(NamedTuple):

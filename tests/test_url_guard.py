@@ -1,4 +1,4 @@
-"""Tests for core/url_guard.py"""
+"""Tests for doc_ingest/core/url_guard.py"""
 
 import io
 import ipaddress
@@ -10,8 +10,8 @@ import httpx
 import pytest
 import respx
 
-from core import qdrant
-from core.url_guard import (
+from doc_ingest.core import qdrant
+from doc_ingest.core.url_guard import (
     MAX_REDIRECTS,
     ResolveError,
     UnsafeURLError,
@@ -172,12 +172,12 @@ class TestExternalSsrf:
             "last_etag": "",
             "last_synced": "",
         }
-        mocker.patch("ingest.external._load_sources", return_value=[source])
-        mocker.patch("ingest.external._save_sources")
-        mocker.patch("core.qdrant.ids_by_payload", return_value=[])
-        mocker.patch("core.qdrant.upsert")
+        mocker.patch("doc_ingest.ingest.external._load_sources", return_value=[source])
+        mocker.patch("doc_ingest.ingest.external._save_sources")
+        mocker.patch("doc_ingest.core.qdrant.ids_by_payload", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.upsert")
 
-        from ingest.external import sync_external
+        from doc_ingest.ingest.external import sync_external
 
         sync_external()
 
@@ -193,12 +193,12 @@ class TestExternalSsrf:
             "last_etag": "",
             "last_synced": "",
         }
-        mocker.patch("ingest.external._load_sources", return_value=[source])
-        mocker.patch("ingest.external._save_sources")
-        mocker.patch("core.qdrant.ids_by_payload", return_value=[])
-        mocker.patch("core.qdrant.upsert")
+        mocker.patch("doc_ingest.ingest.external._load_sources", return_value=[source])
+        mocker.patch("doc_ingest.ingest.external._save_sources")
+        mocker.patch("doc_ingest.core.qdrant.ids_by_payload", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.upsert")
 
-        from ingest.external import sync_external
+        from doc_ingest.ingest.external import sync_external
 
         sync_external()
 
@@ -405,13 +405,13 @@ class TestArxivSsrf:
     """ingest_arxiv tech-blog path rejects unsafe URLs."""
 
     def test_private_blog_url_raises(self):
-        from ingest.arxiv import ingest_arxiv
+        from doc_ingest.ingest.arxiv import ingest_arxiv
 
         with pytest.raises(UnsafeURLError):
             ingest_arxiv("https://192.168.1.1/blog")
 
     def test_http_blog_url_raises(self):
-        from ingest.arxiv import ingest_arxiv
+        from doc_ingest.ingest.arxiv import ingest_arxiv
 
         with pytest.raises(UnsafeURLError):
             ingest_arxiv("http://example.com/blog")
@@ -591,7 +591,7 @@ class TestSafeDownload:
             self._dl("https://example.com/missing")
 
     def test_default_limit_is_50_mib_and_overridable_by_env(self):
-        from core.config import load_settings
+        from doc_ingest.core.config import load_settings
 
         assert load_settings({}).max_download_bytes == 50 * 1024 * 1024
         assert load_settings({"MAX_DOWNLOAD_BYTES": "1234"}).max_download_bytes == 1234
@@ -795,7 +795,7 @@ class TestDnsRebinding:
     """#224: 検証した後に DNS が内部アドレスへ変わっても、そこへは接続しない。"""
 
     def test_connect_to_a_name_that_now_resolves_private_is_refused(self, mocker):
-        from core.url_guard import _PinnedBackend
+        from doc_ingest.core.url_guard import _PinnedBackend
 
         mocker.patch("socket.getaddrinfo", return_value=[_addr("169.254.169.254")])
         base = mocker.patch("httpcore.SyncBackend.connect_tcp")
@@ -806,7 +806,7 @@ class TestDnsRebinding:
         base.assert_not_called()
 
     def test_a_name_with_one_private_record_is_refused(self, mocker):
-        from core.url_guard import _PinnedBackend
+        from doc_ingest.core.url_guard import _PinnedBackend
 
         mocker.patch("socket.getaddrinfo", return_value=[_addr("93.184.216.34"), _addr("10.0.0.5")])
         base = mocker.patch("httpcore.SyncBackend.connect_tcp")
@@ -818,7 +818,7 @@ class TestDnsRebinding:
 
     def test_connect_timeout_on_one_address_falls_through_to_the_next(self, mocker):
         """ConnectTimeout は ConnectError の派生でない。AAAA が黒穴でも IPv4 を試す。"""
-        from core.url_guard import _PinnedBackend
+        from doc_ingest.core.url_guard import _PinnedBackend
 
         mocker.patch(
             "socket.getaddrinfo",
@@ -833,7 +833,7 @@ class TestDnsRebinding:
         assert base.call_count == 2
 
     def test_connects_to_the_validated_address_not_the_name(self, mocker):
-        from core.url_guard import _PinnedBackend
+        from doc_ingest.core.url_guard import _PinnedBackend
 
         mocker.patch("socket.getaddrinfo", return_value=[_addr("93.184.216.34")])
         base = mocker.patch("httpcore.SyncBackend.connect_tcp", return_value="stream")
@@ -845,7 +845,7 @@ class TestDnsRebinding:
     def test_falls_back_to_the_next_validated_address(self, mocker):
         import httpcore
 
-        from core.url_guard import _PinnedBackend
+        from doc_ingest.core.url_guard import _PinnedBackend
 
         mocker.patch(
             "socket.getaddrinfo", return_value=[_addr("93.184.216.34"), _addr("93.184.216.35")]
@@ -871,7 +871,7 @@ class TestDnsRebinding:
 
     def test_environment_proxy_is_not_used(self, monkeypatch):
         """プロキシ経由だと DNS 解決を検証できない。"""
-        from core.url_guard import _client
+        from doc_ingest.core.url_guard import _client
 
         monkeypatch.setenv("HTTPS_PROXY", "http://proxy.invalid:3128")
 
@@ -882,7 +882,7 @@ class TestDnsRebinding:
         """httpcore が属性名を変えたら、黙ってピン留めが外れずに例外になる。"""
         from types import SimpleNamespace
 
-        from core.url_guard import _client
+        from doc_ingest.core.url_guard import _client
 
         mocker.patch("httpx.HTTPTransport", return_value=SimpleNamespace(_pool=SimpleNamespace()))
 
@@ -890,7 +890,7 @@ class TestDnsRebinding:
             _client(5)
 
     def test_client_installs_pinned_backend(self):
-        from core.url_guard import _client, _PinnedBackend
+        from doc_ingest.core.url_guard import _client, _PinnedBackend
 
         with _client(5) as client:
             assert isinstance(client._transport._pool._network_backend, _PinnedBackend)
@@ -898,7 +898,7 @@ class TestDnsRebinding:
     def test_duplicate_records_are_tried_once(self, mocker):
         import httpcore
 
-        from core.url_guard import _PinnedBackend
+        from doc_ingest.core.url_guard import _PinnedBackend
 
         mocker.patch("socket.getaddrinfo", return_value=[_addr("93.184.216.34")] * 3)
         base = mocker.patch(
@@ -912,7 +912,7 @@ class TestDnsRebinding:
 
 
 def test_strip_url_drops_query_and_fragment():
-    from core.url_guard import strip_url
+    from doc_ingest.core.url_guard import strip_url
 
     assert strip_url("https://a.example/p/x.pdf?sig=SECRET&x=1#frag") == "https://a.example/p/x.pdf"
     assert strip_url("https://a.example:8443/p") == "https://a.example:8443/p"
@@ -940,7 +940,7 @@ def test_strip_url_drops_query_and_fragment():
     ],
 )
 def test_strip_url_drops_userinfo(url, expected):
-    from core.url_guard import strip_url
+    from doc_ingest.core.url_guard import strip_url
 
     assert strip_url(url) == expected
 
@@ -957,7 +957,7 @@ def test_strip_url_backslash_netloc_matches_connect_host(url):
     """`\\` を含む netloc でも、表示ホストは検査 (urlsplit) と接続 (httpx) のホストと一致する (#385)。"""
     from urllib.parse import urlsplit
 
-    from core.url_guard import strip_url
+    from doc_ingest.core.url_guard import strip_url
 
     out = strip_url(url)
     assert urlsplit(out).hostname == urlsplit(url).hostname == httpx.URL(url).host
@@ -978,7 +978,7 @@ def test_unsafe_url_error_does_not_leak_userinfo():
 
 
 def test_describe_http_error_does_not_leak_userinfo():
-    from core.url_guard import describe_http_error
+    from doc_ingest.core.url_guard import describe_http_error
 
     url = "https://user:SECRETPW@a.example/p?t=TOKEN"
     exc = httpx.HTTPStatusError(
@@ -992,5 +992,5 @@ def test_arxiv_does_not_import_ingest_pdf():
     import subprocess
     import sys
 
-    code = "import sys, ingest.arxiv; sys.exit(1 if 'ingest.pdf' in sys.modules else 0)"
+    code = "import sys, doc_ingest.ingest.arxiv; sys.exit(1 if 'doc_ingest.ingest.pdf' in sys.modules else 0)"
     assert subprocess.run([sys.executable, "-c", code], check=False).returncode == 0

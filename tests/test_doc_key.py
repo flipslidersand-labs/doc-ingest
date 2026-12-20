@@ -1,11 +1,11 @@
-"""core/doc_key: ファイルの識別子 <repo>/<リポ内の相対パス> (#216)。実際の git リポで検証する。"""
+"""doc_ingest/core/doc_key: ファイルの識別子 <repo>/<リポ内の相対パス> (#216)。実際の git リポで検証する。"""
 
 import subprocess
 
 import pytest
 
-from core.doc_key import DocKey, _repo_info, doc_key
-from core.ids import make_id
+from doc_ingest.core.doc_key import DocKey, _repo_info, doc_key
+from doc_ingest.core.ids import make_id
 
 
 def _git(cwd, *args):
@@ -45,7 +45,7 @@ def test_same_filename_in_two_repos_gets_different_keys_and_ids(tmp_path):
 
 def test_same_named_directories_of_different_repos_get_different_point_ids(tmp_path):
     """#410: file_path (key) は同じでも、id は root commit 由来の repo_id で分かれる。"""
-    from core.doc_key import doc_identity
+    from doc_ingest.core.doc_key import doc_identity
 
     (tmp_path / "x").mkdir()
     (tmp_path / "y").mkdir()
@@ -59,7 +59,7 @@ def test_same_named_directories_of_different_repos_get_different_point_ids(tmp_p
 
 
 def test_renaming_the_directory_does_not_change_the_point_id(tmp_path):
-    from core.doc_key import doc_identity
+    from doc_ingest.core.doc_key import doc_identity
 
     a = _repo(tmp_path, "forge", files=("docs/a.md",))
     before = doc_identity(a / "docs" / "a.md")
@@ -73,7 +73,7 @@ def test_renaming_the_directory_does_not_change_the_point_id(tmp_path):
 
 
 def test_identity_without_repo_id_falls_back(tmp_path):
-    from core.doc_key import doc_identity
+    from doc_ingest.core.doc_key import doc_identity
 
     f = tmp_path / "n.md"
     f.write_text("x")
@@ -149,13 +149,13 @@ class TestEscapesRepo:
         return d
 
     def test_a_normal_file_in_the_repo_does_not_escape(self, tmp_path):
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         repo = _repo(tmp_path, "forge", files=("docs/a.md",))
         assert escapes_repo(repo / "docs" / "a.md") is False
 
     def test_a_file_symlink_to_outside_escapes(self, tmp_path):
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         repo = _repo(tmp_path, "forge")
         (repo / "link.md").symlink_to(self._outside(tmp_path) / "secret.md")
@@ -163,21 +163,21 @@ class TestEscapesRepo:
 
     def test_a_symlinked_directory_to_outside_escapes(self, tmp_path):
         """親ディレクトリが symlink: 解決後の親はリポ内に無いので、git rev-parse では見抜けない。"""
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         repo = _repo(tmp_path, "forge")
         (repo / "docs").symlink_to(self._outside(tmp_path))
         assert escapes_repo(repo / "docs" / "secret.md") is True
 
     def test_a_symlink_that_stays_inside_the_repo_does_not_escape(self, tmp_path):
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         repo = _repo(tmp_path, "forge", files=("docs/real.md",))
         (repo / "docs" / "alias.md").symlink_to(repo / "docs" / "real.md")
         assert escapes_repo(repo / "docs" / "alias.md") is False  # 拒否は is_symlink の側が担う
 
     def test_a_path_outside_any_repo_is_not_flagged(self, tmp_path):
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         loose = tmp_path / "loose.md"
         loose.write_text("x")
@@ -185,7 +185,7 @@ class TestEscapesRepo:
 
     def test_a_linked_worktree_is_a_repo_too(self, tmp_path):
         """worktree の .git は『ファイル』。lexists で見るので検出できる。"""
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         main = _repo(tmp_path, "forge", files=("docs/a.md",))
         wt = tmp_path / "wt"
@@ -197,7 +197,7 @@ class TestEscapesRepo:
     def test_a_relative_path_from_the_repo_root_works(self, tmp_path, monkeypatch):
         from pathlib import Path
 
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         repo = _repo(tmp_path, "forge")
         (repo / "link.md").symlink_to(self._outside(tmp_path) / "secret.md")
@@ -205,7 +205,7 @@ class TestEscapesRepo:
         assert escapes_repo(Path("link.md")) is True
 
     def test_a_missing_path_does_not_crash(self, tmp_path):
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         repo = _repo(tmp_path, "forge")
         assert escapes_repo(repo / "docs" / "gone.md") is False
@@ -213,7 +213,7 @@ class TestEscapesRepo:
     def test_a_repo_reached_through_a_symlinked_path_is_not_flagged(self, tmp_path):
         """~/projects/forge -> /data/forge のようにリポ自体が symlink 経由で置かれていても、
         正常なファイルを『リポの外』と誤判定しない (全ファイルの取り込みが止まるため)。"""
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         real = _repo(tmp_path, "data_forge", files=("docs/a.md",))
         home = tmp_path / "home"
@@ -222,7 +222,7 @@ class TestEscapesRepo:
         assert escapes_repo(home / "forge" / "docs" / "a.md") is False
 
     def test_a_leak_symlink_inside_a_repo_reached_through_a_symlink_is_still_caught(self, tmp_path):
-        from core.doc_key import escapes_repo
+        from doc_ingest.core.doc_key import escapes_repo
 
         real = _repo(tmp_path, "data_forge")
         (real / "leak.md").symlink_to(self._outside(tmp_path) / "secret.md")
@@ -244,7 +244,7 @@ class TestLexicalDocKey:
     """#426: symlink 自身の identity。解決後ではなく字面のパスで key を作る (#296)。"""
 
     def test_symlink_to_another_doc_in_repo_keeps_its_own_key(self, tmp_path):
-        from core.doc_key import lexical_doc_key
+        from doc_ingest.core.doc_key import lexical_doc_key
 
         repo = _repo(tmp_path, "forge", files=("docs/real.md",))
         (repo / "link.md").symlink_to(repo / "docs" / "real.md")
@@ -253,7 +253,7 @@ class TestLexicalDocKey:
         assert doc_key(repo / "link.md").key == "forge/docs/real.md"
 
     def test_symlink_pointing_outside_repo_keeps_lexical_key(self, tmp_path):
-        from core.doc_key import lexical_doc_key
+        from doc_ingest.core.doc_key import lexical_doc_key
 
         repo = _repo(tmp_path, "forge")
         outside = tmp_path / "secret.md"
@@ -262,21 +262,21 @@ class TestLexicalDocKey:
         assert lexical_doc_key(repo / "link.md") == DocKey("forge", "forge/link.md")
 
     def test_dangling_symlink_keeps_lexical_key(self, tmp_path):
-        from core.doc_key import lexical_doc_key
+        from doc_ingest.core.doc_key import lexical_doc_key
 
         repo = _repo(tmp_path, "forge")
         (repo / "dangling.md").symlink_to(tmp_path / "missing.md")
         assert lexical_doc_key(repo / "dangling.md") == DocKey("forge", "forge/dangling.md")
 
     def test_outside_git_repo_equals_doc_key(self, tmp_path):
-        from core.doc_key import lexical_doc_key
+        from doc_ingest.core.doc_key import lexical_doc_key
 
         f = tmp_path / "loose.md"
         f.write_text("x")
         assert lexical_doc_key(f) == doc_key(f) == DocKey("", str(f.resolve()))
 
     def test_repo_info_none_delegates_to_doc_key(self, tmp_path, monkeypatch):
-        import core.doc_key as mod
+        import doc_ingest.core.doc_key as mod
 
         repo = _repo(tmp_path, "forge")
         monkeypatch.setattr(mod, "_repo_info", lambda _d: None)
@@ -289,7 +289,7 @@ class TestLexicalDocKey:
     def test_relative_path_matches_absolute(self, tmp_path, monkeypatch):
         from pathlib import Path
 
-        from core.doc_key import lexical_doc_key
+        from doc_ingest.core.doc_key import lexical_doc_key
 
         repo = _repo(tmp_path, "forge", files=("docs/a.md",))
         monkeypatch.chdir(repo)
@@ -299,14 +299,14 @@ class TestLexicalDocKey:
 
 class TestNearestExistingDir:
     def test_returns_nearest_existing_ancestor(self, tmp_path):
-        from core.doc_key import _nearest_existing_dir
+        from doc_ingest.core.doc_key import _nearest_existing_dir
 
         assert _nearest_existing_dir(tmp_path / "no" / "deep" / "x.md") == tmp_path
 
     def test_falls_back_to_cwd_when_no_ancestor_exists(self, tmp_path, monkeypatch):
         from pathlib import Path
 
-        from core.doc_key import _nearest_existing_dir
+        from doc_ingest.core.doc_key import _nearest_existing_dir
 
         monkeypatch.chdir(tmp_path)
         # 実在しない祖先だけのパスは作れない (/ は必ずある) ので、is_dir を常に偽にして再現する

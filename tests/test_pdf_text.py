@@ -1,8 +1,8 @@
-"""Tests for core/pdf_text.py"""
+"""Tests for doc_ingest/core/pdf_text.py"""
 
 import pytest
 
-from core.pdf_text import extract_pdf_text
+from doc_ingest.core.pdf_text import extract_pdf_text
 
 
 def _doc(mocker, pages, error_on=None):
@@ -102,7 +102,7 @@ def test_zero_page_pdf_returns_empty_text():
 def test_cli_zero_page_pdf_is_not_a_failure(tmp_path):
     from click.testing import CliRunner
 
-    import cli
+    from doc_ingest import cli
 
     f = tmp_path / "x.pdf"
     f.write_bytes(_ZERO_PAGE_PDF)
@@ -114,7 +114,7 @@ def test_cli_zero_page_pdf_is_not_a_failure(tmp_path):
 def test_cli_get_text_runtime_error_is_one_line_error(tmp_path, mocker):
     from click.testing import CliRunner
 
-    import cli
+    from doc_ingest import cli
 
     doc, _ = _doc(mocker, ["a", "b"], error_on=1)
     mocker.patch("pymupdf.open", return_value=doc)
@@ -133,7 +133,7 @@ def test_cli_get_text_runtime_error_is_one_line_error(tmp_path, mocker):
 def test_cli_pdf_reports_one_line_error_without_traceback(tmp_path, data):
     from click.testing import CliRunner
 
-    import cli
+    from doc_ingest import cli
 
     f = tmp_path / "x.pdf"
     f.write_bytes(data)

@@ -8,11 +8,11 @@ from types import SimpleNamespace
 import pytest
 from qdrant_client.models import Filter, IsEmptyCondition
 
-from core.chunker import chunk_markdown
-from core.distiller import DistillError
-from core.doc_key import _repo_info, repo_root_id
-from core.ids import make_id
-from core.ingest_pipeline import ingest_markdown_files
+from doc_ingest.core.chunker import chunk_markdown
+from doc_ingest.core.distiller import DistillError
+from doc_ingest.core.doc_key import _repo_info, repo_root_id
+from doc_ingest.core.ids import make_id
+from doc_ingest.core.ingest_pipeline import ingest_markdown_files
 
 _spec = importlib.util.spec_from_file_location(
     "migrate_repo_id", Path(__file__).parent.parent / "scripts" / "migrate_repo_id.py"
@@ -36,7 +36,7 @@ def _matches(payload, cond):
 
 
 class FakeQdrant:
-    """core.qdrant と scripts/migrate_repo_id.py の両方が使う分だけのメモリ上の Qdrant。"""
+    """doc_ingest.core.qdrant と scripts/migrate_repo_id.py の両方が使う分だけのメモリ上の Qdrant。"""
 
     def __init__(self):
         self.cols = {COL: {}}
@@ -70,9 +70,9 @@ class FakeQdrant:
 @pytest.fixture
 def qd(mocker):
     fake = FakeQdrant()
-    mocker.patch("core.qdrant.client", return_value=fake)
-    mocker.patch("core.qdrant._collection_exists", return_value=True)
-    mocker.patch("core.qdrant.embed", side_effect=lambda texts: [[0.5] for _ in texts])
+    mocker.patch("doc_ingest.core.qdrant.client", return_value=fake)
+    mocker.patch("doc_ingest.core.qdrant._collection_exists", return_value=True)
+    mocker.patch("doc_ingest.core.qdrant.embed", side_effect=lambda texts: [[0.5] for _ in texts])
     return fake
 
 

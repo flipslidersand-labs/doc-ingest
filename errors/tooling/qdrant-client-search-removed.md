@@ -7,7 +7,7 @@ date: "2026-08-17"
 
 ## 症状
 
-検索実行時に落ちる。ingest/upsert は正常なため検索経路だけが本番で全滅する。
+検索実行時に落ちる。doc_ingest/ingest/upsert は正常なため検索経路だけが本番で全滅する。
 
 ```
 AttributeError: 'QdrantClient' object has no attribute 'search'

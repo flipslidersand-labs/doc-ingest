@@ -16,12 +16,12 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 _log = logging.getLogger(__name__)
-_ENV_FILE = Path(__file__).resolve().parent.parent / ".env"  # DOC_INGEST_DIR/.env
+_ENV_FILE = Path(__file__).resolve().parents[2] / ".env"  # DOC_INGEST_DIR/.env
 
 
 @dataclass(frozen=True)
 class Settings:
-    # embedding (core/embedding.py)
+    # embedding (doc_ingest/core/embedding.py)
     embed_url: str = "http://localhost:9092/embed/batch"
     # Secondary endpoint used when embed_url is unreachable or returns 501. Empty = none.
     embed_fallback_url: str = ""
@@ -29,33 +29,33 @@ class Settings:
     embed_collection: str = "sessions"  # embedding-svc のモデルルーティング用
     embed_timeout: float = 180.0  # CPU e5 のコールドロードを許容
     embed_batch: int = 16  # 1 POST あたりの最大テキスト数
-    # vector DB (core/qdrant.py)
+    # vector DB (doc_ingest/core/qdrant.py)
     qdrant_url: str = "http://localhost:6333"
     qdrant_api_key: str | None = field(
         default=None, repr=False
     )  # None -> unauthenticated (dev/localhost)
-    # distiller (core/distiller.py)
+    # distiller (doc_ingest/core/distiller.py)
     local_llm_url: str = "http://localhost:8080"
     local_llm_model: str = ""  # llama-server は未指定で可
     local_llm_timeout: float = 120.0
     local_llm_max_tokens: int = 1500
     anthropic_api_key: str = field(default="", repr=False)
     anthropic_model: str = "claude-haiku-4-5-20251001"
-    # ingest pipeline (core/ingest_pipeline.py)
+    # ingest pipeline (doc_ingest/core/ingest_pipeline.py)
     # llama-server は 1 台で複数スロットが n_ctx を共有し、長い入力の並列は全滅する。既定は直列。
     distill_workers: int = 1
-    # external sync (ingest/external.py)
+    # external sync (doc_ingest/ingest/external.py)
     sync_workers: int = 4
     # The URL itself is a credential. Empty -> no Discord notification.
     discord_webhook_url: str = field(default="", repr=False)
-    # size limits (core/chunker.py, core/ingest_pipeline.py, core/url_guard.py)
+    # size limits (doc_ingest/core/chunker.py, doc_ingest/core/ingest_pipeline.py, doc_ingest/core/url_guard.py)
     # 1 文書から作るチャンク数の上限。巨大・悪意ある入力で LLM 要約と埋め込みが際限なく走るのを防ぐ (#224)。
     max_chunks_per_doc: int = 1000
     # ローカルの markdown 1 ファイルの上限 (バイト)。これを超えるファイルは読まずに見送る (#224)。
     max_local_bytes: int = 10 * 1024 * 1024
     # safe_download の既定の上限 (展開後のバイト数)。巨大な応答でディスク/メモリを埋めさせない。
     max_download_bytes: int = 50 * 1024 * 1024
-    # local file ingestion root (core/path_guard.py). Empty -> cwd at call time.
+    # local file ingestion root (doc_ingest/core/path_guard.py). Empty -> cwd at call time.
     doc_ingest_base_dir: str = ""
 
     def __post_init__(self) -> None:

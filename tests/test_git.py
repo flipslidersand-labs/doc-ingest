@@ -1,10 +1,10 @@
-"""Tests for core/git.py – changed_files and head_sha error handling."""
+"""Tests for doc_ingest/core/git.py – changed_files and head_sha error handling."""
 
 import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
-from core.git import changed_files, head_sha, run_git
+from doc_ingest.core.git import changed_files, head_sha, run_git
 
 
 def _make_result(returncode: int, stdout: str = "", stderr: str = "") -> MagicMock:
@@ -38,7 +38,7 @@ class TestChangedFiles:
         result = _make_result(128, "", "fatal: bad revision 'HEAD~1'")
         with (
             patch("subprocess.run", return_value=result),
-            caplog.at_level(logging.WARNING, logger="core.git"),
+            caplog.at_level(logging.WARNING, logger="doc_ingest.core.git"),
         ):
             changed_files("/repo")
         assert any("returncode=128" in r.message for r in caplog.records)
@@ -66,7 +66,7 @@ class TestHeadSha:
         result = _make_result(128, "", "fatal: not a git repository")
         with (
             patch("subprocess.run", return_value=result),
-            caplog.at_level(logging.WARNING, logger="core.git"),
+            caplog.at_level(logging.WARNING, logger="doc_ingest.core.git"),
         ):
             head_sha("/repo")
         assert any("returncode=128" in r.message for r in caplog.records)
@@ -169,7 +169,7 @@ class TestRunFromASubdirectory:
     def test_changed_matching_returns_paths_that_exist_from_a_subdirectory(
         self, tmp_path, monkeypatch
     ):
-        from core.ingest_pipeline import changed_matching
+        from doc_ingest.core.ingest_pipeline import changed_matching
 
         repo = self._vault(tmp_path)
         monkeypatch.chdir(repo / "10-projects" / "sub")
@@ -179,7 +179,7 @@ class TestRunFromASubdirectory:
 
     def test_a_file_changed_outside_the_cwd_subtree_is_still_found(self, tmp_path, monkeypatch):
         """`--relative` で cwd 配下だけに絞る案は採らない: 配下の外の変更 (と削除) を取りこぼす。"""
-        from core.ingest_pipeline import changed_matching
+        from doc_ingest.core.ingest_pipeline import changed_matching
 
         repo = self._vault(tmp_path)
         monkeypatch.chdir(repo / "10-projects" / "sub")
@@ -190,7 +190,7 @@ class TestRunFromASubdirectory:
         self, tmp_path, monkeypatch
     ):
         """本当に消えたファイルは、サブディレクトリからでも「存在しない」path として返る。"""
-        from core.ingest_pipeline import changed_matching
+        from doc_ingest.core.ingest_pipeline import changed_matching
 
         repo = self._vault(tmp_path)
         TestChangedFilesInARealRepo._commit(repo, "del", rm=["10-projects/note.md"])
@@ -201,7 +201,7 @@ class TestRunFromASubdirectory:
 
     def test_from_the_repo_root_the_paths_stay_relative(self, tmp_path, monkeypatch):
         """post-commit フック (ルートで実行) の挙動は変えない。"""
-        from core.ingest_pipeline import changed_matching
+        from doc_ingest.core.ingest_pipeline import changed_matching
 
         repo = self._vault(tmp_path)
         monkeypatch.chdir(repo)
@@ -211,21 +211,21 @@ class TestRunFromASubdirectory:
     def test_ingest_notes_from_a_subdirectory_updates_the_note_and_deletes_nothing(
         self, tmp_path, monkeypatch, mocker
     ):
-        from core.doc_key import _repo_info
-        from core.ids import make_id
-        from ingest.notes import ingest_notes
+        from doc_ingest.core.doc_key import _repo_info
+        from doc_ingest.core.ids import make_id
+        from doc_ingest.ingest.notes import ingest_notes
 
         _repo_info.cache_clear()
         repo = self._vault(tmp_path)
         monkeypatch.chdir(repo / "10-projects" / "sub")
         key = "r/10-projects/note.md"
         mocker.patch(
-            "core.qdrant.ids_by_doc",
+            "doc_ingest.core.qdrant.ids_by_doc",
             side_effect=lambda coll, rid, rel, fp: [make_id(f"{key}:0")] if fp == key else [],
         )
-        up = mocker.patch("core.qdrant.upsert")
-        delete = mocker.patch("core.qdrant.delete_by_ids")
-        mocker.patch("ingest.notes.distill_text", return_value="要約")
+        up = mocker.patch("doc_ingest.core.qdrant.upsert")
+        delete = mocker.patch("doc_ingest.core.qdrant.delete_by_ids")
+        mocker.patch("doc_ingest.ingest.notes.distill_text", return_value="要約")
 
         ingest_notes()
 
@@ -240,12 +240,12 @@ class TestRunFromASubdirectory:
         """ルートが分からないとき、cwd 相対のまま返すと「全部削除」になる。空にして警告する。"""
         import logging
 
-        from core.ingest_pipeline import changed_matching
+        from doc_ingest.core.ingest_pipeline import changed_matching
 
         repo = self._vault(tmp_path)
         monkeypatch.chdir(repo / "10-projects" / "sub")
-        mocker.patch("core.git.repo_root", return_value=None)
-        with caplog.at_level(logging.WARNING, logger="core.git"):
+        mocker.patch("doc_ingest.core.git.repo_root", return_value=None)
+        with caplog.at_level(logging.WARNING, logger="doc_ingest.core.git"):
             assert changed_matching(lambda p: True) == []
         assert any("repo root" in r.message for r in caplog.records)
 

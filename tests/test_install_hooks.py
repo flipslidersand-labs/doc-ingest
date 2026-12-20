@@ -66,7 +66,7 @@ class TestInstallHooksSnippet:
         assert not marker.exists(), "a $(...) command substitution in .env must never execute"
 
     def test_snippet_does_not_parse_the_env_file_in_the_shell(self, tmp_path):
-        # #510: .env is read only by core/config.py (python-dotenv), never exported by the hook.
+        # #510: .env is read only by doc_ingest/core/config.py (python-dotenv), never exported by the hook.
         env_file = tmp_path / ".env"
         env_file.write_text("SAFE_VAR=hello\n", encoding="utf-8")
 
@@ -271,7 +271,9 @@ class TestHookTargetsTheInstallingCheckout:
 
         _run_hook(tmp_path, repo, STUB_OUT=str(out))
 
-        assert out.read_text().strip() == "[]"  # core/config.py reads it (test_config.py)
+        assert (
+            out.read_text().strip() == "[]"
+        )  # doc_ingest/core/config.py reads it (test_config.py)
 
     def test_doc_ingest_dir_env_still_overrides_the_embedded_default(self, tmp_path):
         _, repo, _ = _clone_and_install(tmp_path)

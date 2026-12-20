@@ -1,21 +1,21 @@
-"""Tests for ingest/design_docs.py"""
+"""Tests for doc_ingest/ingest/design_docs.py"""
 
 from pathlib import Path
 
 import pytest
 
-from core.ingest_pipeline import IngestResult
-from ingest.design_docs import _changed_files
+from doc_ingest.core.ingest_pipeline import IngestResult
+from doc_ingest.ingest.design_docs import _changed_files
 from tests.conftest import override_settings
 
 
 @pytest.fixture
 def git_changed(mocker):
-    """Stub what core.git.changed_files returns, as seen by core.ingest_pipeline."""
+    """Stub what doc_ingest.core.git.changed_files returns, as seen by doc_ingest.core.ingest_pipeline."""
 
     def _set(paths):
         return mocker.patch(
-            "core.ingest_pipeline.changed_files", return_value=[Path(p) for p in paths]
+            "doc_ingest.core.ingest_pipeline.changed_files", return_value=[Path(p) for p in paths]
         )
 
     return _set
@@ -68,7 +68,9 @@ class TestChangedFiles:
     @pytest.fixture
     def in_tmp_repo(self, mocker, tmp_path, monkeypatch):
         monkeypatch.chdir(tmp_path)
-        mocker.patch("core.ingest_pipeline.resolve_from_cwd", side_effect=lambda ps: list(ps))
+        mocker.patch(
+            "doc_ingest.core.ingest_pipeline.resolve_from_cwd", side_effect=lambda ps: list(ps)
+        )
         return tmp_path
 
     def test_deleted_file_under_excluded_dir_is_kept_for_removal(self, git_changed, in_tmp_repo):
@@ -90,9 +92,9 @@ class TestChangedFiles:
         self, mocker, git_changed, in_tmp_repo
     ):
         git_changed(["vendor/x/docs/a.md"])
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
-        replace = mocker.patch("core.ingest_pipeline.replace_points")
-        from ingest.design_docs import ingest_design_docs
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="abc")
+        replace = mocker.patch("doc_ingest.core.ingest_pipeline.replace_points")
+        from doc_ingest.ingest.design_docs import ingest_design_docs
 
         ingest_design_docs()
         assert replace.call_count == 1
@@ -103,13 +105,13 @@ class TestChangedFiles:
 
 class TestIngestDesignDocs:
     def test_no_files_logs_message(self, mocker, caplog):
-        mocker.patch("ingest.design_docs._changed_files", return_value=[])
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc1234")
+        mocker.patch("doc_ingest.ingest.design_docs._changed_files", return_value=[])
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="abc1234")
         import logging
 
-        from ingest.design_docs import ingest_design_docs
+        from doc_ingest.ingest.design_docs import ingest_design_docs
 
-        with caplog.at_level(logging.DEBUG, logger="core.ingest_pipeline"):
+        with caplog.at_level(logging.DEBUG, logger="doc_ingest.core.ingest_pipeline"):
             ingest_design_docs()
         assert "no design docs changed" in caplog.text
 
@@ -118,14 +120,14 @@ class TestIngestDesignDocs:
         md.write_text("## Section\n" + "x" * 100)
 
         old_id = 9999
-        mocker.patch("ingest.design_docs._changed_files", return_value=[md])
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
-        mocker.patch("core.qdrant.ids_by_payload", return_value=[old_id])
-        mock_upsert = mocker.patch("core.qdrant.upsert")
-        mock_delete_ids = mocker.patch("core.qdrant.delete_by_ids")
-        mocker.patch("ingest.design_docs.distill_design_doc", return_value="distilled")
+        mocker.patch("doc_ingest.ingest.design_docs._changed_files", return_value=[md])
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="abc")
+        mocker.patch("doc_ingest.core.qdrant.ids_by_payload", return_value=[old_id])
+        mock_upsert = mocker.patch("doc_ingest.core.qdrant.upsert")
+        mock_delete_ids = mocker.patch("doc_ingest.core.qdrant.delete_by_ids")
+        mocker.patch("doc_ingest.ingest.design_docs.distill_design_doc", return_value="distilled")
 
-        from ingest.design_docs import ingest_design_docs
+        from doc_ingest.ingest.design_docs import ingest_design_docs
 
         ingest_design_docs()
 
@@ -139,14 +141,14 @@ class TestIngestDesignDocs:
         md = tmp_path / "CLAUDE.md"
         md.write_text("## Section\n" + "x" * 100)
 
-        mocker.patch("ingest.design_docs._changed_files", return_value=[md])
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
-        mocker.patch("core.qdrant.ids_by_payload", return_value=[])
-        mock_upsert = mocker.patch("core.qdrant.upsert")
-        mock_delete_ids = mocker.patch("core.qdrant.delete_by_ids")
-        mocker.patch("ingest.design_docs.distill_design_doc", return_value="distilled")
+        mocker.patch("doc_ingest.ingest.design_docs._changed_files", return_value=[md])
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="abc")
+        mocker.patch("doc_ingest.core.qdrant.ids_by_payload", return_value=[])
+        mock_upsert = mocker.patch("doc_ingest.core.qdrant.upsert")
+        mock_delete_ids = mocker.patch("doc_ingest.core.qdrant.delete_by_ids")
+        mocker.patch("doc_ingest.ingest.design_docs.distill_design_doc", return_value="distilled")
 
-        from ingest.design_docs import ingest_design_docs
+        from doc_ingest.ingest.design_docs import ingest_design_docs
 
         ingest_design_docs()
 
@@ -164,13 +166,15 @@ class TestExplicitFile:
         (tmp_path / "rel" / "CLAUDE.md").write_text("x")  # 不存在の明示指定は失敗になる (#492)
         monkeypatch.chdir(tmp_path)
         resolved = Path("/resolved/CLAUDE.md")
-        safe = mocker.patch("core.ingest_pipeline.assert_safe_path", return_value=resolved)
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
-        changed = mocker.patch("ingest.design_docs._changed_files")
-        git_changed = mocker.patch("core.ingest_pipeline.changed_files")
-        ingest = mocker.patch("core.ingest_pipeline.ingest_markdown_files")
+        safe = mocker.patch(
+            "doc_ingest.core.ingest_pipeline.assert_safe_path", return_value=resolved
+        )
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="abc")
+        changed = mocker.patch("doc_ingest.ingest.design_docs._changed_files")
+        git_changed = mocker.patch("doc_ingest.core.ingest_pipeline.changed_files")
+        ingest = mocker.patch("doc_ingest.core.ingest_pipeline.ingest_markdown_files")
 
-        from ingest.design_docs import COLLECTION, ingest_design_docs
+        from doc_ingest.ingest.design_docs import COLLECTION, ingest_design_docs
 
         ingest_design_docs(file="rel/CLAUDE.md")
 
@@ -188,13 +192,13 @@ class TestExplicitFile:
         outside.write_text("## S\n" + "x" * 100)
         override_settings(doc_ingest_base_dir=str(base))
         monkeypatch.chdir(base)
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
-        upsert = mocker.patch("core.qdrant.upsert")
-        delete = mocker.patch("core.qdrant.delete_by_ids")
-        mocker.patch("core.qdrant.ids_by_payload", return_value=["old"])
-        distill = mocker.patch("ingest.design_docs.distill_design_doc")
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="abc")
+        upsert = mocker.patch("doc_ingest.core.qdrant.upsert")
+        delete = mocker.patch("doc_ingest.core.qdrant.delete_by_ids")
+        mocker.patch("doc_ingest.core.qdrant.ids_by_payload", return_value=["old"])
+        distill = mocker.patch("doc_ingest.ingest.design_docs.distill_design_doc")
 
-        from ingest.design_docs import ingest_design_docs
+        from doc_ingest.ingest.design_docs import ingest_design_docs
 
         with pytest.raises(PermissionError):
             ingest_design_docs(file="../outside.md")
@@ -218,7 +222,7 @@ class TestExplicitFile:
     )
     def test_vendored_dirs_are_excluded(self, name, expected):
         """#394: ネストは許可するが、vendor 済み依存などの配下は設計文書にしない。"""
-        from ingest.design_docs import _is_design_doc
+        from doc_ingest.ingest.design_docs import _is_design_doc
 
         assert _is_design_doc(Path(name)) is expected
 
@@ -230,7 +234,7 @@ class TestExplicitFile:
         self, mocker, tmp_path, monkeypatch, name, caplog
     ):
         """#360: 明示指定でも DESIGN_PATTERNS / .md の判定を通す。外れたら何も書かず失敗として数える。"""
-        from ingest.design_docs import _is_design_doc, ingest_design_docs
+        from doc_ingest.ingest.design_docs import _is_design_doc, ingest_design_docs
 
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -238,10 +242,12 @@ class TestExplicitFile:
         override_settings(doc_ingest_base_dir=str(tmp_path))
         monkeypatch.chdir(tmp_path)
         assert _is_design_doc(Path(name)) is False
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
-        mocker.patch("core.qdrant.ids_by_payload", return_value=[])
-        mock_upsert = mocker.patch("core.qdrant.upsert")
-        distill = mocker.patch("ingest.design_docs.distill_design_doc", return_value="distilled")
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="abc")
+        mocker.patch("doc_ingest.core.qdrant.ids_by_payload", return_value=[])
+        mock_upsert = mocker.patch("doc_ingest.core.qdrant.upsert")
+        distill = mocker.patch(
+            "doc_ingest.ingest.design_docs.distill_design_doc", return_value="distilled"
+        )
 
         failed = ingest_design_docs(file=str(target))
 
@@ -254,17 +260,17 @@ class TestExplicitFile:
     def test_file_inside_design_patterns_is_ingested_by_absolute_path(
         self, mocker, tmp_path, monkeypatch, rel
     ):
-        from ingest.design_docs import ingest_design_docs
+        from doc_ingest.ingest.design_docs import ingest_design_docs
 
         target = tmp_path / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text("## Section\n" + "x" * 100)
         override_settings(doc_ingest_base_dir=str(tmp_path))
         monkeypatch.chdir(tmp_path)
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="abc")
-        mocker.patch("core.qdrant.ids_by_payload", return_value=[])
-        mock_upsert = mocker.patch("core.qdrant.upsert")
-        mocker.patch("ingest.design_docs.distill_design_doc", return_value="distilled")
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="abc")
+        mocker.patch("doc_ingest.core.qdrant.ids_by_payload", return_value=[])
+        mock_upsert = mocker.patch("doc_ingest.core.qdrant.upsert")
+        mocker.patch("doc_ingest.ingest.design_docs.distill_design_doc", return_value="distilled")
 
         assert ingest_design_docs(file=str(target)) == IngestResult()
 
