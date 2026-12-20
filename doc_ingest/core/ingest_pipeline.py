@@ -14,15 +14,15 @@ from pathlib import Path
 
 from qdrant_client.http.exceptions import UnexpectedResponse
 
-from core.chunker import cap_chunks, chunk_markdown
-from core.config import get_settings
-from core.distiller import DistillError
-from core.doc_key import doc_identity, escapes_repo
-from core.git import changed_files, head_sha, lexical_repo_tops, resolve_from_cwd
-from core.ids import make_id
-from core.path_guard import _allowed_base, assert_safe_path
-from core.qdrant import replace_points
-from core.redact import redact_urls
+from doc_ingest.core.chunker import cap_chunks, chunk_markdown
+from doc_ingest.core.config import get_settings
+from doc_ingest.core.distiller import DistillError
+from doc_ingest.core.doc_key import doc_identity, escapes_repo
+from doc_ingest.core.git import changed_files, head_sha, lexical_repo_tops, resolve_from_cwd
+from doc_ingest.core.ids import make_id
+from doc_ingest.core.path_guard import _allowed_base, assert_safe_path
+from doc_ingest.core.qdrant import replace_points
+from doc_ingest.core.redact import redact_urls
 
 _log = logging.getLogger(__name__)
 

@@ -5,9 +5,9 @@ from typing import ClassVar
 import pytest
 from click.testing import CliRunner
 
-from cli import main
-from core.ingest_pipeline import IngestResult
-from core.url_guard import UnsafeURLError
+from doc_ingest.cli import main
+from doc_ingest.core.ingest_pipeline import IngestResult
+from doc_ingest.core.url_guard import UnsafeURLError
 from tests.conftest import override_settings
 
 
@@ -40,52 +40,52 @@ class TestHelp:
 
 class TestSyncCommand:
     def test_sync_calls_sync_external(self, mocker):
-        mock_sync = mocker.patch("cli.sync_external", return_value=0)
+        mock_sync = mocker.patch("doc_ingest.cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync"])
         mock_sync.assert_called_once_with(force=False, dry_run=False, prune=False)
 
     def test_sync_force_flag(self, mocker):
-        mock_sync = mocker.patch("cli.sync_external", return_value=0)
+        mock_sync = mocker.patch("doc_ingest.cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync", "--force"])
         mock_sync.assert_called_once_with(force=True, dry_run=False, prune=False)
 
     def test_sync_dry_run_flag(self, mocker):
-        mock_sync = mocker.patch("cli.sync_external", return_value=0)
+        mock_sync = mocker.patch("doc_ingest.cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync", "--dry-run"])
         mock_sync.assert_called_once_with(force=False, dry_run=True, prune=False)
 
     def test_sync_prune_flag(self, mocker):
-        mock_sync = mocker.patch("cli.sync_external", return_value=0)
+        mock_sync = mocker.patch("doc_ingest.cli.sync_external", return_value=0)
         CliRunner().invoke(main, ["sync", "--prune"])
         mock_sync.assert_called_once_with(force=False, dry_run=False, prune=True)
 
 
 class TestSearchCommand:
     def test_search_calls_qdrant_search(self, mocker):
-        mock_search = mocker.patch("core.qdrant.search", return_value=[])
+        mock_search = mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         CliRunner().invoke(main, ["search", "Claude API"])
         mock_search.assert_called_once()
         args = mock_search.call_args[0]
         assert args[1] == "Claude API"
 
     def test_search_no_results_prints_message(self, mocker):
-        mocker.patch("core.qdrant.search", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         result = CliRunner().invoke(main, ["search", "nothing"])
         assert "No results" in result.output
 
     def test_search_collection_option(self, mocker):
-        mock_search = mocker.patch("core.qdrant.search", return_value=[])
+        mock_search = mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         CliRunner().invoke(main, ["search", "q", "--collection", "research"])
         assert mock_search.call_args[0][0] == "research"
 
     def test_search_default_collection_is_external_docs(self, mocker):
-        mock_search = mocker.patch("core.qdrant.search", return_value=[])
+        mock_search = mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         CliRunner().invoke(main, ["search", "q"])
         assert mock_search.call_args[0][0] == "external-docs"
 
     def test_search_shows_origin_for_file_path_and_arxiv_id(self, mocker):
         mocker.patch(
-            "core.qdrant.search",
+            "doc_ingest.core.qdrant.search",
             return_value=[
                 {"file_path": "repo/CLAUDE.md", "text": "a", "score": 0.5},
                 {"arxiv_id": "2401.00001", "text": "b", "score": 0.4},
@@ -97,7 +97,7 @@ class TestSearchCommand:
 
     def test_search_with_results_prints_source(self, mocker):
         mocker.patch(
-            "core.qdrant.search",
+            "doc_ingest.core.qdrant.search",
             return_value=[
                 {
                     "score": 0.9,
@@ -111,13 +111,13 @@ class TestSearchCommand:
 
     def test_search_nugget_flag_calls_apply_nuggets(self, mocker):
         mocker.patch(
-            "core.qdrant.search",
+            "doc_ingest.core.qdrant.search",
             return_value=[
                 {"score": 0.5, "source_url": "https://example.com", "text": "full chunk"}
             ],
         )
         mock_nuggets = mocker.patch(
-            "core.nugget.apply_nuggets",
+            "doc_ingest.core.nugget.apply_nuggets",
             return_value=[
                 {"score": 0.5, "source_url": "https://example.com", "text": "nugget only"}
             ],
@@ -132,18 +132,18 @@ class TestSearchCommand:
 
     def test_search_without_nugget_flag_skips_apply_nuggets(self, mocker):
         mocker.patch(
-            "core.qdrant.search",
+            "doc_ingest.core.qdrant.search",
             return_value=[
                 {"score": 0.5, "source_url": "https://example.com", "text": "full chunk"}
             ],
         )
-        mock_nuggets = mocker.patch("core.nugget.apply_nuggets")
+        mock_nuggets = mocker.patch("doc_ingest.core.nugget.apply_nuggets")
         CliRunner().invoke(main, ["search", "q"])
         mock_nuggets.assert_not_called()
 
     def test_search_section_is_displayed_when_present(self, mocker):
         mocker.patch(
-            "core.qdrant.search",
+            "doc_ingest.core.qdrant.search",
             return_value=[
                 {
                     "score": 0.9,
@@ -158,7 +158,7 @@ class TestSearchCommand:
 
     def test_search_section_line_omitted_when_absent(self, mocker):
         mocker.patch(
-            "core.qdrant.search",
+            "doc_ingest.core.qdrant.search",
             return_value=[
                 {
                     "score": 0.9,
@@ -178,10 +178,10 @@ class TestSearchCommand:
         if nugget_source_len is not None:
             hit["nugget_source_len"] = nugget_source_len
             args.append("--nugget")
-            mocker.patch("core.qdrant.search", return_value=[{**hit, "text": "full"}])
-            mocker.patch("core.nugget.apply_nuggets", return_value=[hit])
+            mocker.patch("doc_ingest.core.qdrant.search", return_value=[{**hit, "text": "full"}])
+            mocker.patch("doc_ingest.core.nugget.apply_nuggets", return_value=[hit])
         else:
-            mocker.patch("core.qdrant.search", return_value=[hit])
+            mocker.patch("doc_ingest.core.qdrant.search", return_value=[hit])
         result = CliRunner().invoke(main, args)
         assert result.exit_code == 0
         line = result.output.splitlines()[-1]
@@ -224,32 +224,34 @@ class TestSearchCommand:
 
 class TestArxivCommand:
     def test_arxiv_calls_ingest_arxiv(self, mocker):
-        mocker.patch("cli.assert_safe_url")
-        mock_ingest = mocker.patch("cli.ingest_arxiv")
+        mocker.patch("doc_ingest.cli.assert_safe_url")
+        mock_ingest = mocker.patch("doc_ingest.cli.ingest_arxiv")
         CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
         mock_ingest.assert_called_once_with(
             "https://arxiv.org/abs/1706.03762", tags=[], allow_cloud=False
         )
 
     def test_arxiv_allow_cloud_flag_is_opt_in(self, mocker):
-        mocker.patch("cli.assert_safe_url")
-        mock_ingest = mocker.patch("cli.ingest_arxiv")
+        mocker.patch("doc_ingest.cli.assert_safe_url")
+        mock_ingest = mocker.patch("doc_ingest.cli.ingest_arxiv")
         url = "https://example.com/blog?sig=x"
         CliRunner().invoke(main, ["arxiv", url, "--allow-cloud"])
         mock_ingest.assert_called_once_with(url, tags=[], allow_cloud=True)
 
     def test_arxiv_value_error_is_a_clear_message_not_a_traceback(self, mocker):
-        mocker.patch("cli.assert_safe_url")
-        mocker.patch("cli.ingest_arxiv", side_effect=ValueError("本文を抽出できませんでした: x"))
+        mocker.patch("doc_ingest.cli.assert_safe_url")
+        mocker.patch(
+            "doc_ingest.cli.ingest_arxiv", side_effect=ValueError("本文を抽出できませんでした: x")
+        )
         result = CliRunner().invoke(main, ["arxiv", "https://example.com/blog"])
         assert result.exit_code != 0
         assert "本文を抽出できませんでした" in result.output
         assert "Traceback" not in result.output
 
     def test_arxiv_value_error_hides_url_query_and_control_chars(self, mocker):
-        mocker.patch("cli.assert_safe_url")
+        mocker.patch("doc_ingest.cli.assert_safe_url")
         mocker.patch(
-            "cli.ingest_arxiv",
+            "doc_ingest.cli.ingest_arxiv",
             side_effect=ValueError("bad https://example.com/p?sig=SECRET \x1b[31mred"),
         )
         result = CliRunner().invoke(main, ["arxiv", "https://example.com/blog"])
@@ -259,7 +261,7 @@ class TestArxivCommand:
 
     def test_pdf_unsafe_url_error_hides_url_query(self, mocker, tmp_path):
         mocker.patch(
-            "ingest.pdf.ingest_pdf",
+            "doc_ingest.ingest.pdf.ingest_pdf",
             side_effect=UnsafeURLError("blocked https://example.com/a.pdf?sig=SECRET \x1b[31m"),
         )
         result = CliRunner().invoke(main, ["pdf", "https://example.com/a.pdf?sig=SECRET"])
@@ -268,8 +270,8 @@ class TestArxivCommand:
         assert "\x1b" not in result.output
 
     def test_arxiv_tags_parsed(self, mocker):
-        mocker.patch("cli.assert_safe_url")
-        mock_ingest = mocker.patch("cli.ingest_arxiv")
+        mocker.patch("doc_ingest.cli.assert_safe_url")
+        mock_ingest = mocker.patch("doc_ingest.cli.ingest_arxiv")
         CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762", "--tags", "ml,nlp"])
         mock_ingest.assert_called_once_with(
             "https://arxiv.org/abs/1706.03762", tags=["ml", "nlp"], allow_cloud=False
@@ -287,21 +289,21 @@ class TestArxivValidation:
         assert result.exit_code != 0
 
     def test_arxiv_accepts_https(self, mocker):
-        mocker.patch("cli.assert_safe_url")
-        mock_ingest = mocker.patch("cli.ingest_arxiv")
+        mocker.patch("doc_ingest.cli.assert_safe_url")
+        mock_ingest = mocker.patch("doc_ingest.cli.ingest_arxiv")
         result = CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
         assert result.exit_code == 0
         mock_ingest.assert_called_once()
 
     def test_arxiv_rejects_http(self):
-        # http:// is no longer accepted — cli now shares core.url_guard.assert_safe_url
+        # http:// is no longer accepted — cli now shares doc_ingest.core.url_guard.assert_safe_url
         # with ingest_arxiv (#134), which requires https.
         result = CliRunner().invoke(main, ["arxiv", "http://example.com/paper"])
         assert result.exit_code != 0
         assert "https" in result.output.lower()
 
     def test_arxiv_rejects_private_address(self, mocker):
-        mocker.patch("cli.assert_safe_url", side_effect=UnsafeURLError("blocked"))
+        mocker.patch("doc_ingest.cli.assert_safe_url", side_effect=UnsafeURLError("blocked"))
         result = CliRunner().invoke(main, ["arxiv", "https://internal.example/paper"])
         assert result.exit_code != 0
         assert "blocked" in result.output
@@ -311,10 +313,12 @@ class TestResolveFailure:
     """#420: 名前解決の失敗は usage エラーではなく、traceback なしの 1 行 + 終了コード 1。"""
 
     def test_arxiv_resolve_failure_exits_1_without_traceback(self, mocker):
-        from core.url_guard import ResolveError
+        from doc_ingest.core.url_guard import ResolveError
 
-        mocker.patch("cli.assert_safe_url", side_effect=ResolveError("Cannot resolve 'x.example'"))
-        mock_ingest = mocker.patch("cli.ingest_arxiv")
+        mocker.patch(
+            "doc_ingest.cli.assert_safe_url", side_effect=ResolveError("Cannot resolve 'x.example'")
+        )
+        mock_ingest = mocker.patch("doc_ingest.cli.ingest_arxiv")
         result = CliRunner().invoke(main, ["arxiv", "https://x.example/p"])
         assert result.exit_code == 1
         assert "Cannot resolve" in result.output
@@ -322,10 +326,11 @@ class TestResolveFailure:
         mock_ingest.assert_not_called()
 
     def test_pdf_resolve_failure_exits_1_without_traceback(self, mocker, tmp_path):
-        from core.url_guard import ResolveError
+        from doc_ingest.core.url_guard import ResolveError
 
         mocker.patch(
-            "ingest.pdf.ingest_pdf", side_effect=ResolveError("Cannot resolve 'x.example'")
+            "doc_ingest.ingest.pdf.ingest_pdf",
+            side_effect=ResolveError("Cannot resolve 'x.example'"),
         )
         result = CliRunner().invoke(main, ["pdf", "https://x.example/a.pdf"])
         assert result.exit_code == 1
@@ -335,65 +340,66 @@ class TestResolveFailure:
 
 class TestSearchLimitValidation:
     def test_search_limit_zero_rejected(self, mocker):
-        mocker.patch("core.qdrant.search", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         result = CliRunner().invoke(main, ["search", "q", "--limit", "0"])
         assert result.exit_code != 0
 
     def test_search_limit_negative_rejected(self, mocker):
-        mocker.patch("core.qdrant.search", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         result = CliRunner().invoke(main, ["search", "q", "--limit", "-1"])
         assert result.exit_code != 0
 
     def test_search_limit_over_100_rejected(self, mocker):
-        mocker.patch("core.qdrant.search", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         result = CliRunner().invoke(main, ["search", "q", "--limit", "101"])
         assert result.exit_code != 0
 
     def test_search_limit_1_accepted(self, mocker):
-        mocker.patch("core.qdrant.search", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         result = CliRunner().invoke(main, ["search", "q", "--limit", "1"])
         assert result.exit_code == 0
 
 
 class TestSearchNuggetKValidation:
     def test_nugget_k_zero_rejected(self, mocker):
-        mocker.patch("core.qdrant.search", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         result = CliRunner().invoke(main, ["search", "q", "--nugget", "--nugget-k", "0"])
         assert result.exit_code != 0
 
     def test_nugget_k_negative_rejected(self, mocker):
-        mocker.patch("core.qdrant.search", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         result = CliRunner().invoke(main, ["search", "q", "--nugget", "--nugget-k", "-1"])
         assert result.exit_code != 0
 
     def test_nugget_k_1_accepted(self, mocker):
-        mocker.patch("core.qdrant.search", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         result = CliRunner().invoke(main, ["search", "q", "--nugget", "--nugget-k", "1"])
         assert result.exit_code == 0
 
     def test_search_limit_100_accepted(self, mocker):
-        mocker.patch("core.qdrant.search", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.search", return_value=[])
         result = CliRunner().invoke(main, ["search", "q", "--limit", "100"])
         assert result.exit_code == 0
 
 
 class TestPdfValidation:
     def test_pdf_missing_file_shows_error(self, mocker):
-        mocker.patch("ingest.pdf.ingest_pdf", side_effect=FileNotFoundError)
+        mocker.patch("doc_ingest.ingest.pdf.ingest_pdf", side_effect=FileNotFoundError)
         result = CliRunner().invoke(main, ["pdf", "/nonexistent/path.pdf"])
         assert result.exit_code != 0
         assert "ファイルが見つかりません" in result.output or "Error" in result.output
 
     def test_pdf_calls_ingest_pdf(self, mocker):
-        mock_ingest = mocker.patch("ingest.pdf.ingest_pdf")
+        mock_ingest = mocker.patch("doc_ingest.ingest.pdf.ingest_pdf")
         CliRunner().invoke(main, ["pdf", "/some/file.pdf"])
         mock_ingest.assert_called_once_with("/some/file.pdf", tags=[], allow_cloud=False)
 
     def test_pdf_unsafe_url_shows_a_clear_error_not_a_traceback(self, mocker):
-        from core.url_guard import UnsafeURLError
+        from doc_ingest.core.url_guard import UnsafeURLError
 
         mocker.patch(
-            "ingest.pdf.ingest_pdf", side_effect=UnsafeURLError("blocked address 10.0.0.1")
+            "doc_ingest.ingest.pdf.ingest_pdf",
+            side_effect=UnsafeURLError("blocked address 10.0.0.1"),
         )
         result = CliRunner().invoke(main, ["pdf", "https://10.0.0.1/a.pdf"])
         assert result.exit_code != 0
@@ -402,7 +408,7 @@ class TestPdfValidation:
 
     def test_pdf_permission_error_is_a_one_line_error_not_a_traceback(self, mocker):
         mocker.patch(
-            "ingest.pdf.ingest_pdf",
+            "doc_ingest.ingest.pdf.ingest_pdf",
             side_effect=PermissionError("outside base: /etc/x.pdf"),
         )
         result = CliRunner().invoke(main, ["pdf", "/etc/x.pdf"])
@@ -412,7 +418,7 @@ class TestPdfValidation:
 
     def test_pdf_malformed_url_is_a_one_line_error_not_a_traceback(self, mocker):
         mocker.patch(
-            "ingest.pdf.ingest_pdf",
+            "doc_ingest.ingest.pdf.ingest_pdf",
             side_effect=ValueError("bad url https://h/a.pdf?token=SECRET"),
         )
         result = CliRunner().invoke(main, ["pdf", "http://["])
@@ -422,7 +428,7 @@ class TestPdfValidation:
         assert result.output.startswith("Error:")
 
     def test_pdf_allow_cloud_flag_is_opt_in(self, mocker):
-        mock_ingest = mocker.patch("ingest.pdf.ingest_pdf")
+        mock_ingest = mocker.patch("doc_ingest.ingest.pdf.ingest_pdf")
         CliRunner().invoke(main, ["pdf", "/some/file.pdf", "--allow-cloud"])
         mock_ingest.assert_called_once_with("/some/file.pdf", tags=[], allow_cloud=True)
 
@@ -432,8 +438,8 @@ def _failures():
 
     import httpx
 
-    from core.distiller import DistillError
-    from core.embedding import EmbeddingError
+    from doc_ingest.core.distiller import DistillError
+    from doc_ingest.core.embedding import EmbeddingError
 
     secret = "https://export.arxiv.org/api/query?id_list=1&api_key=SECRET"
     return [
@@ -457,24 +463,24 @@ class TestIngestRuntimeFailures:
         assert "api_key" not in result.output
 
     def test_arxiv_failures_exit_one_with_redacted_message(self, mocker):
-        mocker.patch("cli.assert_safe_url")
+        mocker.patch("doc_ingest.cli.assert_safe_url")
         for exc, expected in _failures():
-            mocker.patch("cli.ingest_arxiv", side_effect=exc)
+            mocker.patch("doc_ingest.cli.ingest_arxiv", side_effect=exc)
             result = CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
             self._check(result, expected)
 
     def test_pdf_failures_exit_one_with_redacted_message(self, mocker):
         for exc, expected in _failures():
-            mocker.patch("ingest.pdf.ingest_pdf", side_effect=exc)
+            mocker.patch("doc_ingest.ingest.pdf.ingest_pdf", side_effect=exc)
             result = CliRunner().invoke(main, ["pdf", "https://example.com/a.pdf"])
             self._check(result, expected)
 
     def test_bare_request_error_multiline_is_folded(self, mocker):
         import httpx
 
-        mocker.patch("cli.assert_safe_url")
+        mocker.patch("doc_ingest.cli.assert_safe_url")
         err = httpx.ConnectError("refused\nsecond line\r\n\tthird")
-        mocker.patch("cli.ingest_arxiv", side_effect=err)
+        mocker.patch("doc_ingest.cli.ingest_arxiv", side_effect=err)
         result = CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
         assert result.exit_code == 1
         assert result.output.splitlines() == ["Error: ConnectError: refused second line third"]
@@ -482,10 +488,10 @@ class TestIngestRuntimeFailures:
     def test_verbose_logs_traceback_at_debug(self, mocker, caplog):
         import logging
 
-        mocker.patch("cli.assert_safe_url")
-        from core.distiller import DistillError
+        mocker.patch("doc_ingest.cli.assert_safe_url")
+        from doc_ingest.core.distiller import DistillError
 
-        mocker.patch("cli.ingest_arxiv", side_effect=DistillError("boom"))
+        mocker.patch("doc_ingest.cli.ingest_arxiv", side_effect=DistillError("boom"))
         with caplog.at_level(logging.DEBUG):
             result = CliRunner().invoke(main, ["-v", "arxiv", "https://arxiv.org/abs/1706.03762"])
         assert result.exit_code == 1
@@ -513,13 +519,13 @@ class TestHttpStatusErrorConversion:
         assert "HTTP 404" in lines[0] and "https://h/p" in lines[0]
 
     def test_arxiv_http_status_error_is_redacted_one_line_error(self, mocker):
-        mocker.patch("cli.assert_safe_url")
-        mocker.patch("cli.ingest_arxiv", side_effect=_http_status_error())
+        mocker.patch("doc_ingest.cli.assert_safe_url")
+        mocker.patch("doc_ingest.cli.ingest_arxiv", side_effect=_http_status_error())
         result = CliRunner().invoke(main, ["arxiv", "https://arxiv.org/abs/1706.03762"])
         self._check(result)
 
     def test_pdf_http_status_error_is_redacted_one_line_error(self, mocker):
-        mocker.patch("ingest.pdf.ingest_pdf", side_effect=_http_status_error())
+        mocker.patch("doc_ingest.ingest.pdf.ingest_pdf", side_effect=_http_status_error())
         result = CliRunner().invoke(main, ["pdf", "https://example.com/a.pdf"])
         self._check(result)
         assert "取得に失敗しました" in result.output
@@ -527,7 +533,7 @@ class TestHttpStatusErrorConversion:
 
 class TestListCommand:
     def test_empty_prints_no_collections(self, mocker):
-        mocker.patch("core.qdrant.list_collections", return_value=[])
+        mocker.patch("doc_ingest.core.qdrant.list_collections", return_value=[])
         result = CliRunner().invoke(main, ["list"])
         assert result.exit_code == 0
         assert "No collections found." in result.output
@@ -543,7 +549,7 @@ class TestListCommand:
             {"name": "docs", "points": 7, "last_ingested": "2026-09-01 00:00:00"},
             {"name": "external-docs-long", "points": 1234, "last_ingested": "—"},
         ]
-        mocker.patch("core.qdrant.list_collections", return_value=rows)
+        mocker.patch("doc_ingest.core.qdrant.list_collections", return_value=rows)
         result = CliRunner().invoke(main, ["list"])
         assert result.exit_code == 0
         lines = result.output.splitlines()
@@ -557,7 +563,7 @@ class TestListCommand:
             {"name": "docs", "points": None, "last_ingested": "—"},
             {"name": "notes", "points": 5, "last_ingested": "—"},
         ]
-        mocker.patch("core.qdrant.list_collections", return_value=rows)
+        mocker.patch("doc_ingest.core.qdrant.list_collections", return_value=rows)
         result = CliRunner().invoke(main, ["list"])
         assert result.exit_code == 0, result.output
         assert "docs" in result.output and "?" in result.output and "notes" in result.output
@@ -567,7 +573,7 @@ class TestListCommand:
             {"name": "docs", "points": 3, "last_ingested": "—"},
             {"name": "notes", "points": 42, "last_ingested": "—"},
         ]
-        mocker.patch("core.qdrant.list_collections", return_value=rows)
+        mocker.patch("doc_ingest.core.qdrant.list_collections", return_value=rows)
         result = CliRunner().invoke(main, ["list"])
         lines = result.output.splitlines()
         ends = {self._points_col(line) for line in (lines[0], lines[2], lines[3])}
@@ -580,7 +586,7 @@ class TestSearchTrust:
     @staticmethod
     def _search(mocker, **payload):
         mocker.patch(
-            "core.qdrant.search",
+            "doc_ingest.core.qdrant.search",
             return_value=[{"score": 0.9, "source_url": "https://e.com", "text": "t", **payload}],
         )
         return CliRunner().invoke(main, ["search", "q"]).output
@@ -597,20 +603,20 @@ class TestDesignCommand:
     """#263: design の FILE 引数の受け渡し (省略 = git フック経路 / 指定 = 単一ファイル)。"""
 
     def test_no_argument_passes_none(self, mocker):
-        mock_ingest = mocker.patch("cli.ingest_design_docs", return_value=IngestResult())
+        mock_ingest = mocker.patch("doc_ingest.cli.ingest_design_docs", return_value=IngestResult())
         result = CliRunner().invoke(main, ["design"])
         assert result.exit_code == 0
         mock_ingest.assert_called_once_with(None)
 
     def test_file_argument_is_passed_as_given(self, mocker):
-        mock_ingest = mocker.patch("cli.ingest_design_docs", return_value=IngestResult())
+        mock_ingest = mocker.patch("doc_ingest.cli.ingest_design_docs", return_value=IngestResult())
         result = CliRunner().invoke(main, ["design", "docs/a.md"])
         assert result.exit_code == 0
         mock_ingest.assert_called_once_with("docs/a.md")
 
     def test_does_not_call_notes_ingest(self, mocker):
-        mocker.patch("cli.ingest_design_docs", return_value=IngestResult())
-        mock_notes = mocker.patch("cli.ingest_notes", return_value=IngestResult())
+        mocker.patch("doc_ingest.cli.ingest_design_docs", return_value=IngestResult())
+        mock_notes = mocker.patch("doc_ingest.cli.ingest_notes", return_value=IngestResult())
         CliRunner().invoke(main, ["design", "docs/a.md"])
         mock_notes.assert_not_called()
 
@@ -620,7 +626,7 @@ class TestDesignCommand:
         base.mkdir()
         monkeypatch.chdir(base)
         override_settings(doc_ingest_base_dir="")
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="sha")
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="sha")
         result = CliRunner().invoke(main, ["design", "../outside.md"])
         assert result.exit_code == 1
         assert isinstance(result.exception, SystemExit)
@@ -631,20 +637,20 @@ class TestNotesCommand:
     """#263: notes の FILE 引数の受け渡し (省略 = git フック経路 / 指定 = 単一ファイル)。"""
 
     def test_no_argument_passes_none(self, mocker):
-        mock_ingest = mocker.patch("cli.ingest_notes", return_value=IngestResult())
+        mock_ingest = mocker.patch("doc_ingest.cli.ingest_notes", return_value=IngestResult())
         result = CliRunner().invoke(main, ["notes"])
         assert result.exit_code == 0
         mock_ingest.assert_called_once_with(None)
 
     def test_file_argument_is_passed_as_given(self, mocker):
-        mock_ingest = mocker.patch("cli.ingest_notes", return_value=IngestResult())
+        mock_ingest = mocker.patch("doc_ingest.cli.ingest_notes", return_value=IngestResult())
         result = CliRunner().invoke(main, ["notes", "10-projects/a.md"])
         assert result.exit_code == 0
         mock_ingest.assert_called_once_with("10-projects/a.md")
 
     def test_does_not_call_design_ingest(self, mocker):
-        mocker.patch("cli.ingest_notes", return_value=IngestResult())
-        mock_design = mocker.patch("cli.ingest_design_docs", return_value=IngestResult())
+        mocker.patch("doc_ingest.cli.ingest_notes", return_value=IngestResult())
+        mock_design = mocker.patch("doc_ingest.cli.ingest_design_docs", return_value=IngestResult())
         CliRunner().invoke(main, ["notes", "10-projects/a.md"])
         mock_design.assert_not_called()
 
@@ -654,7 +660,7 @@ class TestNotesCommand:
         base.mkdir()
         monkeypatch.chdir(base)
         override_settings(doc_ingest_base_dir="")
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="sha")
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="sha")
         result = CliRunner().invoke(main, ["notes", "../outside.md"])
         assert result.exit_code == 1
         assert isinstance(result.exception, SystemExit)
@@ -663,7 +669,7 @@ class TestNotesCommand:
 
 class TestStartupConfig:
     def test_invalid_config_fails_at_startup(self, monkeypatch):
-        from core import config
+        from doc_ingest.core import config
 
         def bad():
             raise ValueError("EMBED_BATCH must be >= 1, got 0")
@@ -677,14 +683,14 @@ class TestStartupConfig:
     def test_core_env_module_removed(self):
         import importlib.util
 
-        assert importlib.util.find_spec("core.env") is None
+        assert importlib.util.find_spec("doc_ingest.core.env") is None
 
 
 class TestHelpWithInvalidConfig:
     """不正な設定でもサブコマンドの --help は出せる (group callback が先に走るため)。"""
 
     def _bad(self, monkeypatch):
-        from core import config
+        from doc_ingest.core import config
 
         def bad():
             raise ValueError("EMBED_BATCH must be >= 1, got 0")
@@ -705,7 +711,7 @@ class TestHelpWithInvalidConfig:
 class TestSearchSanitizesControlChars:
     def test_control_characters_from_payload_are_stripped(self, mocker):
         mocker.patch(
-            "core.qdrant.search",
+            "doc_ingest.core.qdrant.search",
             return_value=[
                 {
                     "score": 0.9,
@@ -739,14 +745,14 @@ class TestIngestFailureExitCode:
             (base / rel).write_text("# t\nbody\n")
         monkeypatch.chdir(base)
         override_settings(doc_ingest_base_dir=str(base))
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="sha")
-        mocker.patch("core.ingest_pipeline._ingest_one", **one_file)
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="sha")
+        mocker.patch("doc_ingest.core.ingest_pipeline._ingest_one", **one_file)
         return CliRunner().invoke(main, [cmd, file or self.TARGET[cmd]])
 
     def test_file_that_is_not_a_target_exits_nonzero_without_ingesting(
         self, mocker, tmp_path, monkeypatch
     ):
-        from core import ingest_pipeline
+        from doc_ingest.core import ingest_pipeline
 
         result = self._run(mocker, tmp_path, monkeypatch, "design", one_file={}, file="a.md")
         assert result.exit_code == 1
@@ -792,10 +798,13 @@ class TestIngestFailureExitCode:
         (base / "b.md").write_text("# t\nbody\n")
         monkeypatch.chdir(base)
         override_settings(doc_ingest_base_dir=str(base))
-        mocker.patch("core.ingest_pipeline.head_sha", return_value="sha")
-        mocker.patch("core.ingest_pipeline._ingest_one", side_effect=[RuntimeError("boom"), 4])
+        mocker.patch("doc_ingest.core.ingest_pipeline.head_sha", return_value="sha")
         mocker.patch(
-            "ingest.design_docs._changed_files", return_value=[base / "a.md", base / "b.md"]
+            "doc_ingest.core.ingest_pipeline._ingest_one", side_effect=[RuntimeError("boom"), 4]
+        )
+        mocker.patch(
+            "doc_ingest.ingest.design_docs._changed_files",
+            return_value=[base / "a.md", base / "b.md"],
         )
         result = CliRunner().invoke(main, ["design"])
         assert result.exit_code == 1
@@ -807,19 +816,19 @@ class TestSyncExitCode:
     """#350: sync は失敗ソース (FetchResult.failed) があれば 1。skipped / dry-run は失敗ではない。"""
 
     def _run(self, mocker, results, args=("sync",), replace=None):
-        from ingest.external import FetchResult
+        from doc_ingest.ingest.external import FetchResult
 
         sources = [{"url": f"https://e.com/{i}"} for i in range(len(results))]
-        mocker.patch("ingest.external._load_sources", return_value=sources)
-        mocker.patch("ingest.external._save_sources")
-        mocker.patch("ingest.external._notify_discord")
-        mocker.patch("ingest.external.replace_points", **(replace or {}))
+        mocker.patch("doc_ingest.ingest.external._load_sources", return_value=sources)
+        mocker.patch("doc_ingest.ingest.external._save_sources")
+        mocker.patch("doc_ingest.ingest.external._notify_discord")
+        mocker.patch("doc_ingest.ingest.external.replace_points", **(replace or {}))
         made = [
             getattr(FetchResult, kind)(s["url"], s, *extra)
             for s, (kind, *extra) in zip(sources, results)
         ]
         mocker.patch(
-            "ingest.external._fetch_source",
+            "doc_ingest.ingest.external._fetch_source",
             side_effect=lambda source, force, now: made[sources.index(source)],
         )
         return CliRunner().invoke(main, list(args))
@@ -858,10 +867,12 @@ class TestSyncExitCode:
         assert result.exit_code == 1
 
     def test_fetch_exception_exits_one(self, mocker):
-        mocker.patch("ingest.external._load_sources", return_value=[{"url": "https://e.com/x"}])
-        mocker.patch("ingest.external._save_sources")
-        mocker.patch("ingest.external._notify_discord")
-        mocker.patch("ingest.external._fetch_source", side_effect=RuntimeError("boom"))
+        mocker.patch(
+            "doc_ingest.ingest.external._load_sources", return_value=[{"url": "https://e.com/x"}]
+        )
+        mocker.patch("doc_ingest.ingest.external._save_sources")
+        mocker.patch("doc_ingest.ingest.external._notify_discord")
+        mocker.patch("doc_ingest.ingest.external._fetch_source", side_effect=RuntimeError("boom"))
         assert CliRunner().invoke(main, ["sync"]).exit_code == 1
 
 
@@ -894,7 +905,10 @@ class TestQdrantFailures:
     @pytest.mark.parametrize("idx", [0, 1, 2])
     @pytest.mark.parametrize(
         ("target", "args"),
-        [("core.qdrant.search", ["search", "q"]), ("core.qdrant.list_collections", ["list"])],
+        [
+            ("doc_ingest.core.qdrant.search", ["search", "q"]),
+            ("doc_ingest.core.qdrant.list_collections", ["list"]),
+        ],
     )
     def test_one_line_exit_one(self, mocker, idx, target, args):
         mocker.patch(target, side_effect=self._errors()[idx])
@@ -908,7 +922,10 @@ class TestQdrantFailures:
 
     @pytest.mark.parametrize(
         ("target", "args"),
-        [("core.qdrant.search", ["search", "q"]), ("core.qdrant.list_collections", ["list"])],
+        [
+            ("doc_ingest.core.qdrant.search", ["search", "q"]),
+            ("doc_ingest.core.qdrant.list_collections", ["list"]),
+        ],
     )
     def test_multiline_connect_error_is_folded(self, mocker, target, args):
         import httpx
@@ -925,7 +942,10 @@ class TestQdrantFailures:
     @pytest.mark.parametrize("reason", [None, "", "   ", "\t\n"])
     @pytest.mark.parametrize(
         ("target", "args"),
-        [("core.qdrant.search", ["search", "q"]), ("core.qdrant.list_collections", ["list"])],
+        [
+            ("doc_ingest.core.qdrant.search", ["search", "q"]),
+            ("doc_ingest.core.qdrant.list_collections", ["list"]),
+        ],
     )
     def test_missing_reason_phrase_omits_none(self, mocker, target, args, reason):
         import httpx

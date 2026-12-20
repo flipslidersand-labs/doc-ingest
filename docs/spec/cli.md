@@ -1,7 +1,7 @@
 # doc-ingest CLI specification
 
-Source of truth: `cli.py` (click definitions), `core/config.py` (environment variables) and
-`tests/test_cli.py` (exit codes). The console script is `doc-ingest = "cli:main"`
+Source of truth: `doc_ingest/cli.py` (click definitions), `doc_ingest/core/config.py` (environment variables) and
+`tests/test_cli.py` (exit codes). The console script is `doc-ingest = "doc_ingest.cli:main"`
 (`pyproject.toml`).
 
 ## Global
@@ -15,7 +15,7 @@ doc-ingest [-v|--verbose] COMMAND [ARGS]...
 | `-v`, `--verbose` | off | Set the `core`, `ingest`, `cli` and `__main__` loggers to DEBUG (INFO otherwise). The root logger stays at WARNING so third-party libraries (httpx, qdrant_client) stay quiet. The `httpx` and `httpcore` loggers are pinned to WARNING even with `-v` or an INFO root, because httpx logs the raw request URL (query, userinfo) at INFO (#438). Logs go to stderr. |
 
 On start-up (except when `--help` is requested) the group callback loads settings
-(`core.config.get_settings()`), which reads `.env` via `python-dotenv` and validates values.
+(`doc_ingest.core.config.get_settings()`), which reads `.env` via `python-dotenv` and validates values.
 An invalid value (for example `EMBED_BATCH=0`) aborts with `Error: invalid configuration: ...`
 and a non-zero exit code. `COMMAND --help` works even with an invalid configuration.
 
@@ -27,7 +27,7 @@ Ingest an arxiv paper or a tech blog post into the `research` collection.
 
 | Argument / option | Default | Description |
 |-------------------|---------|-------------|
-| `URL` (required) | - | HTTPS URL. Checked with `core.url_guard.assert_safe_url` (https only, public addresses only) before anything is fetched. An arxiv `abs`/`pdf` URL is ingested as a paper; any other URL as a blog post. |
+| `URL` (required) | - | HTTPS URL. Checked with `doc_ingest.core.url_guard.assert_safe_url` (https only, public addresses only) before anything is fetched. An arxiv `abs`/`pdf` URL is ingested as a paper; any other URL as a blog post. |
 | `--tags TEXT` | `""` | Comma-separated tags (`forge,fluxion`); blank items are dropped. |
 | `--allow-cloud` | off | Allow summarising a blog post whose URL carries a query (signed-URL token) or userinfo with Anthropic when the local LLM fails. Default is local only for those. A plain blog URL and arxiv papers are public and may use the Anthropic fallback. |
 
@@ -40,7 +40,7 @@ design docs (also rejected when given as FILE).
 
 | Argument | Default | Description |
 |----------|---------|-------------|
-| `FILE` (optional) | none | With a file: ingest just that file (a path containing a `..` component is rejected with a warning and counts as one failure (#473); a path below a directory symlink is rejected when a real repo (a `.git` not behind a symlink) encloses the link, but accepted, with the linked repo's `.git` as its root, when the only `.git` is behind the link (a repo root that is itself a symlink is not penalised, #466); validated by `core.path_guard.assert_safe_path`, then by the same target test as the hook mode: a file that is not a design doc is skipped with a warning and counts as one failure). Without: ingest the matching files changed in the last commit (git post-commit hook mode). |
+| `FILE` (optional) | none | With a file: ingest just that file (a path containing a `..` component is rejected with a warning and counts as one failure (#473); a path below a directory symlink is rejected when a real repo (a `.git` not behind a symlink) encloses the link, but accepted, with the linked repo's `.git` as its root, when the only `.git` is behind the link (a repo root that is itself a symlink is not penalised, #466); validated by `doc_ingest.core.path_guard.assert_safe_path`, then by the same target test as the hook mode: a file that is not a design doc is skipped with a warning and counts as one failure). Without: ingest the matching files changed in the last commit (git post-commit hook mode). |
 
 ### `notes [FILE]`
 
@@ -80,7 +80,7 @@ List Qdrant collections with point count and last ingest time (`No collections f
 ### `pdf PATH`
 
 Ingest a PDF into the `research` collection. `PATH` is a local path or, in the implementation
-(`ingest/pdf.py`), an `http...` URL (downloaded through `core.url_guard.safe_download`); the
+(`doc_ingest/ingest/pdf.py`), an `http...` URL (downloaded through `doc_ingest.core.url_guard.safe_download`); the
 help text only mentions local files.
 
 A PDF that cannot be opened or read (corrupt, empty, encrypted, or a page whose text extraction
@@ -96,14 +96,14 @@ nothing is written, and the exit code is `0`.
 
 ## Help output
 
-Captured with `uv run python cli.py ...` (the installed `doc-ingest` console script could not
+Captured with `uv run python -m doc_ingest.cli ...` (the installed `doc-ingest` console script could not
 be spawned by `uv run doc-ingest` in the checkout used to write this, because the package was
-not installed there; the Usage line therefore shows `cli.py`). Nothing connecting to Qdrant or
+not installed there; the Usage line therefore shows `python -m doc_ingest.cli`). Nothing connecting to Qdrant or
 the embedding service was run.
 
 ```
-$ uv run python cli.py --help
-Usage: cli.py [OPTIONS] COMMAND [ARGS]...
+$ uv run python -m doc_ingest.cli --help
+Usage: python -m doc_ingest.cli [OPTIONS] COMMAND [ARGS]...
 
 Options:
   -v, --verbose  Enable DEBUG logging
@@ -120,8 +120,8 @@ Commands:
 ```
 
 ```
-$ uv run python cli.py search --help
-Usage: cli.py search [OPTIONS] QUERY
+$ uv run python -m doc_ingest.cli search --help
+Usage: python -m doc_ingest.cli search [OPTIONS] QUERY
 
   Search ingested documents by semantic similarity.
 
@@ -138,8 +138,8 @@ Options:
 ```
 
 ```
-$ uv run python cli.py pdf --help
-Usage: cli.py pdf [OPTIONS] PATH
+$ uv run python -m doc_ingest.cli pdf --help
+Usage: python -m doc_ingest.cli pdf [OPTIONS] PATH
 
   Ingest a local PDF file into the research collection.
 
@@ -151,8 +151,8 @@ Options:
 ```
 
 ```
-$ uv run python cli.py notes --help
-Usage: cli.py notes [OPTIONS] [FILE]
+$ uv run python -m doc_ingest.cli notes --help
+Usage: python -m doc_ingest.cli notes [OPTIONS] [FILE]
 
   Ingest curated Obsidian vault notes (10-projects/20-areas/30-resources).
   Runs changed files when called from git hook.
@@ -166,37 +166,37 @@ the options in the tables above.
 
 ## Environment variables
 
-Loaded once by `core.config.load_settings()` (`.env` through `python-dotenv`, then
+Loaded once by `doc_ingest.core.config.load_settings()` (`.env` through `python-dotenv`, then
 `os.environ`) into a frozen `Settings` object; modules call `get_settings()`. `.env.example`
 is the template for local setup. Integer/float values that do not parse, or violate the
 minimums below, abort start-up.
 
 | Variable | Default | Purpose | Read by |
 |----------|---------|---------|---------|
-| `EMBED_URL` | `http://localhost:9092/embed/batch` | Primary HTTP embedding endpoint. | `core/embedding.py` |
-| `EMBED_FALLBACK_URL` | empty (none) | Secondary endpoint used when the primary is unreachable or answers 501. | `core/embedding.py` |
-| `EMBED_API_KEY` | unset | Sent as `X-API-Key` when set. | `core/embedding.py` |
-| `EMBED_COLLECTION` | `sessions` | `collection` field of the embedding request (model routing on the service side). | `core/embedding.py` |
-| `EMBED_TIMEOUT` | `180` (seconds, finite and > 0) | HTTP timeout per embedding request. | `core/embedding.py` |
-| `EMBED_BATCH` | `16` (>= 1) | Max texts per embedding POST. | `core/embedding.py` |
-| `QDRANT_URL` | `http://localhost:6333` | Qdrant endpoint. | `core/qdrant.py` |
-| `QDRANT_API_KEY` | unset | Qdrant API key (unauthenticated when unset). | `core/qdrant.py` |
-| `LOCAL_LLM_URL` | `http://localhost:8080` | llama-server base URL (`/v1/chat/completions`). | `core/distiller.py` |
-| `LOCAL_LLM_MODEL` | empty | `model` field of the request; omitted when empty. | `core/distiller.py` |
-| `LOCAL_LLM_TIMEOUT` | `120` (seconds, finite and > 0) | Local LLM request timeout. | `core/distiller.py` |
-| `LOCAL_LLM_MAX_TOKENS` | `1500` (>= 1) | `max_tokens` for local distillation. | `core/distiller.py` |
-| `ANTHROPIC_API_KEY` | empty | Enables the Anthropic fallback (public sources only). | `core/distiller.py` |
-| `ANTHROPIC_MODEL` | `claude-haiku-4-5-20251001` | Model for the fallback. | `core/distiller.py` |
-| `DISTILL_WORKERS` | `1` (>= 1) | Threads distilling chunks of one file. | `core/ingest_pipeline.py` |
-| `SYNC_WORKERS` | `4` (>= 1) | Threads fetching sources in `sync`. | `ingest/external.py` |
-| `DISCORD_WEBHOOK_URL` | empty | Sync summary notification target (the URL is a credential). | `ingest/external.py` |
-| `MAX_CHUNKS_PER_DOC` | `1000` (>= 1) | Chunk cap per document. | `core/chunker.py` (`cap_chunks`) |
-| `MAX_LOCAL_BYTES` | `10485760` (>= 1) | Largest local file read (design/notes markdown, local PDF). | `core/ingest_pipeline.py`, `ingest/pdf.py` |
-| `MAX_DOWNLOAD_BYTES` | `52428800` (>= 1) | Default cap for `safe_get` / `safe_download` bodies. | `core/url_guard.py` |
-| `DOC_INGEST_BASE_DIR` | empty (current directory) | Root that `design`/`notes` FILE arguments must stay inside. | `core/path_guard.py` |
-| `EMBED_BACKEND` | - | Ignored (a warning is logged if set); the ONNX backend was removed. | `core/config.py` |
+| `EMBED_URL` | `http://localhost:9092/embed/batch` | Primary HTTP embedding endpoint. | `doc_ingest/core/embedding.py` |
+| `EMBED_FALLBACK_URL` | empty (none) | Secondary endpoint used when the primary is unreachable or answers 501. | `doc_ingest/core/embedding.py` |
+| `EMBED_API_KEY` | unset | Sent as `X-API-Key` when set. | `doc_ingest/core/embedding.py` |
+| `EMBED_COLLECTION` | `sessions` | `collection` field of the embedding request (model routing on the service side). | `doc_ingest/core/embedding.py` |
+| `EMBED_TIMEOUT` | `180` (seconds, finite and > 0) | HTTP timeout per embedding request. | `doc_ingest/core/embedding.py` |
+| `EMBED_BATCH` | `16` (>= 1) | Max texts per embedding POST. | `doc_ingest/core/embedding.py` |
+| `QDRANT_URL` | `http://localhost:6333` | Qdrant endpoint. | `doc_ingest/core/qdrant.py` |
+| `QDRANT_API_KEY` | unset | Qdrant API key (unauthenticated when unset). | `doc_ingest/core/qdrant.py` |
+| `LOCAL_LLM_URL` | `http://localhost:8080` | llama-server base URL (`/v1/chat/completions`). | `doc_ingest/core/distiller.py` |
+| `LOCAL_LLM_MODEL` | empty | `model` field of the request; omitted when empty. | `doc_ingest/core/distiller.py` |
+| `LOCAL_LLM_TIMEOUT` | `120` (seconds, finite and > 0) | Local LLM request timeout. | `doc_ingest/core/distiller.py` |
+| `LOCAL_LLM_MAX_TOKENS` | `1500` (>= 1) | `max_tokens` for local distillation. | `doc_ingest/core/distiller.py` |
+| `ANTHROPIC_API_KEY` | empty | Enables the Anthropic fallback (public sources only). | `doc_ingest/core/distiller.py` |
+| `ANTHROPIC_MODEL` | `claude-haiku-4-5-20251001` | Model for the fallback. | `doc_ingest/core/distiller.py` |
+| `DISTILL_WORKERS` | `1` (>= 1) | Threads distilling chunks of one file. | `doc_ingest/core/ingest_pipeline.py` |
+| `SYNC_WORKERS` | `4` (>= 1) | Threads fetching sources in `sync`. | `doc_ingest/ingest/external.py` |
+| `DISCORD_WEBHOOK_URL` | empty | Sync summary notification target (the URL is a credential). | `doc_ingest/ingest/external.py` |
+| `MAX_CHUNKS_PER_DOC` | `1000` (>= 1) | Chunk cap per document. | `doc_ingest/core/chunker.py` (`cap_chunks`) |
+| `MAX_LOCAL_BYTES` | `10485760` (>= 1) | Largest local file read (design/notes markdown, local PDF). | `doc_ingest/core/ingest_pipeline.py`, `doc_ingest/ingest/pdf.py` |
+| `MAX_DOWNLOAD_BYTES` | `52428800` (>= 1) | Default cap for `safe_get` / `safe_download` bodies. | `doc_ingest/core/url_guard.py` |
+| `DOC_INGEST_BASE_DIR` | empty (current directory) | Root that `design`/`notes` FILE arguments must stay inside. | `doc_ingest/core/path_guard.py` |
+| `EMBED_BACKEND` | - | Ignored (a warning is logged if set); the ONNX backend was removed. | `doc_ingest/core/config.py` |
 
-`core/doc_key.py` also reads `os.environ`, but only to strip `GIT_*` variables before calling git.
+`doc_ingest/core/doc_key.py` also reads `os.environ`, but only to strip `GIT_*` variables before calling git.
 
 ## Exit codes
 
@@ -216,8 +216,8 @@ minimums below, abort start-up.
 ## 日本語要約
 
 - コマンド: `arxiv URL [--tags] [--allow-cloud]`、`design [FILE]`、`notes [FILE]`、`sync [--force] [--dry-run]`、`search QUERY [--collection] [--limit 1-100 既定5] [--nugget] [--nugget-k 既定3]`、`list`、`pdf PATH [--tags] [--allow-cloud]`。グローバルは `-v/--verbose`(自パッケージのみ DEBUG)。
-- `design` / `notes` は FILE 省略時に直近コミットの変更ファイルを取り込む(git フック用)。蒸留はローカル LLM のみ。FILE は `core/path_guard.py` で `DOC_INGEST_BASE_DIR`(既定は cwd)配下に制限され、さらにフック経由と同じ対象判定(design は `CLAUDE.md` 等のパターン、notes は 3 ディレクトリ配下の `.md`)を通る。外れたファイルは警告を出して取り込まず、失敗 1 件として数える(終了コード 1)。
+- `design` / `notes` は FILE 省略時に直近コミットの変更ファイルを取り込む(git フック用)。蒸留はローカル LLM のみ。FILE は `doc_ingest/core/path_guard.py` で `DOC_INGEST_BASE_DIR`(既定は cwd)配下に制限され、さらにフック経由と同じ対象判定(design は `CLAUDE.md` 等のパターン、notes は 3 ディレクトリ配下の `.md`)を通る。外れたファイルは警告を出して取り込まず、失敗 1 件として数える(終了コード 1)。
 - `pdf` は実装上 URL も受け付けるが help 文はローカル PDF のみ。`--allow-cloud` はローカル PDF と、query(署名付き URL)または userinfo を持つ URL の要約失敗時に Anthropic へ送ることを許可する(既定は送らない)。query も userinfo も無い URL(リダイレクト先も同様)は公開扱い。リダイレクト先が query / userinfo 付きなら非公開扱い(fragment のみは公開扱い)。
 - 終了コード: `design` / `notes` は取り込みに失敗した**ファイル**が 1 件以上なら 1(蒸留に失敗して旧 point を残したチャンクは「スキップ」として別に数え、警告のみで 0)。`arxiv` の不正 URL は usage エラー(2)、取り込み時の `ValueError` は 1。`pdf` の `FileNotFoundError` / `UnsafeURLError` / `PermissionError` / `ValueError`(壊れた・空・暗号化された PDF を含む)は 1。`design` / `notes` の base 外 FILE はトレースバックでなく 1 行のエラーで 1。`sync` は失敗ソース(取得失敗・書き込み失敗・例外)が 1 件以上なら 1(ETag 一致などの skipped は失敗ではない。`failed_at` と Discord 通知にも残る)。
-- 環境変数は上の表の通り(`core/config.py` が `.env` と環境から一括で読み、不正値は起動時に失敗)。
-- `uv run doc-ingest --help` は検証環境では起動できなかったため、出力は `uv run python cli.py --help` のもの(Usage 行が `cli.py`)。
+- 環境変数は上の表の通り(`doc_ingest/core/config.py` が `.env` と環境から一括で読み、不正値は起動時に失敗)。
+- `uv run doc-ingest --help` は検証環境では起動できなかったため、出力は `uv run python -m doc_ingest.cli --help` のもの(Usage 行が `python -m doc_ingest.cli`)。

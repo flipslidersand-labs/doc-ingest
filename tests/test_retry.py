@@ -1,8 +1,8 @@
-"""core/retry.with_retry の契約: 指数バックオフ・最終試行の例外・再試行の可否。"""
+"""doc_ingest/core/retry.with_retry の契約: 指数バックオフ・最終試行の例外・再試行の可否。"""
 
 import pytest
 
-from core.retry import with_retry
+from doc_ingest.core.retry import with_retry
 
 
 class Boom(Exception):

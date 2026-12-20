@@ -1,4 +1,4 @@
-"""PDF からテキストを取り出す共通処理 (ingest/pdf.py と ingest/arxiv.py が使う)。"""
+"""PDF からテキストを取り出す共通処理 (doc_ingest/ingest/pdf.py と doc_ingest/ingest/arxiv.py が使う)。"""
 
 from pathlib import Path
 

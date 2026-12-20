@@ -1,4 +1,4 @@
-"""scripts/migrate_repo_id.py と core.doc_key.repo_root_id (#410)。実 Qdrant には繋がない。"""
+"""scripts/migrate_repo_id.py と doc_ingest.core.doc_key.repo_root_id (#410)。実 Qdrant には繋がない。"""
 
 import importlib.util
 import subprocess
@@ -7,8 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from core.doc_key import _repo_info, repo_root_id
-from core.ids import make_id
+from doc_ingest.core.doc_key import _repo_info, repo_root_id
+from doc_ingest.core.ids import make_id
 
 _spec = importlib.util.spec_from_file_location(
     "migrate_repo_id", Path(__file__).parent.parent / "scripts" / "migrate_repo_id.py"

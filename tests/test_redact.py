@@ -1,11 +1,11 @@
-"""core/redact: ログに出す例外テキストから URL (= 認証情報になりうる) を伏せる (#224)。"""
+"""doc_ingest/core/redact: ログに出す例外テキストから URL (= 認証情報になりうる) を伏せる (#224)。"""
 
 import time
 
 import httpx
 import pytest
 
-from core.redact import redact_urls
+from doc_ingest.core.redact import redact_urls
 
 
 class TestRedactUrls:

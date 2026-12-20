@@ -35,11 +35,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from qdrant_client.models import PointStruct
 
-from core.config import get_settings
-from core.doc_key import _repo_info, repo_root_id
-from core.ids import make_id
-from core.schema import Collection
-from core.url_guard import strip_url
+from doc_ingest.core.config import get_settings
+from doc_ingest.core.doc_key import _repo_info, repo_root_id
+from doc_ingest.core.ids import make_id
+from doc_ingest.core.schema import Collection
+from doc_ingest.core.url_guard import strip_url
 
 COLLECTIONS = (Collection.DESIGN.value, Collection.NOTES.value)
 MAX_CHUNK_INDEX = 1000
@@ -111,7 +111,7 @@ def migrate_collection(client, name, names, ambiguous, apply, out=print) -> dict
             out(f"    [報告のみ] chunk_index が見つからない: {fp} ({p.id})")
             stats["report_only"] += 1
         else:
-            # fp = "<repo>/<rel>"。id はディレクトリ名を含まない rel で作る (core.ingest_pipeline と同じ)
+            # fp = "<repo>/<rel>"。id はディレクトリ名を含まない rel で作る (doc_ingest.core.ingest_pipeline と同じ)
             rel = fp[len(repo) + 1 :] if fp.startswith(f"{repo}/") else fp
             payload["repo_id"] = names[repo]
             payload["rel_path"] = rel
@@ -156,7 +156,7 @@ def main(argv=None, client=None) -> int:
     if not paths:
         ap.error("リポのパスを 1 つ以上指定してください")
     if client is None:
-        from core.qdrant import client as get_client
+        from doc_ingest.core.qdrant import client as get_client
 
         client = get_client()
     out_url = strip_url(get_settings().qdrant_url)

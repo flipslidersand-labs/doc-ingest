@@ -1,8 +1,8 @@
-"""Tests for core/ids.py — deterministic UUID chunk ID generation."""
+"""Tests for doc_ingest/core/ids.py — deterministic UUID chunk ID generation."""
 
 import uuid
 
-from core.ids import make_id
+from doc_ingest.core.ids import make_id
 
 
 class TestMakeId:

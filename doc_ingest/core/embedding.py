@@ -1,21 +1,21 @@
 """Embedding acquisition: HTTP embedding service (with fallback + retry).
 
-Split out of core/qdrant.py (#155): everything about *getting vectors* lives here;
-core/qdrant.py is the thin vector-DB client that calls embed().
+Split out of doc_ingest/core/qdrant.py (#155): everything about *getting vectors* lives here;
+doc_ingest/core/qdrant.py is the thin vector-DB client that calls embed().
 """
 
 import logging
 from typing import Literal, get_args
 
-from core.config import get_settings
-from core.retry import with_retry
-from core.url_guard import describe_http_error, strip_url
+from doc_ingest.core.config import get_settings
+from doc_ingest.core.retry import with_retry
+from doc_ingest.core.url_guard import describe_http_error, strip_url
 
 _log = logging.getLogger(__name__)
 
 EMBED_RETRIES = 3
 
-VECTOR_SIZE = 768  # multilingual-e5-base (core/qdrant.py のコレクション次元もこれ)
+VECTOR_SIZE = 768  # multilingual-e5-base (doc_ingest/core/qdrant.py のコレクション次元もこれ)
 
 # e5 は文書に "passage: "、検索クエリに "query: " を付けて学習されている。HTTP embedding-svc は
 # mode="index" / "search" でこれを付け替えてから推論する。

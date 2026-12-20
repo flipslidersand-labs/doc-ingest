@@ -1,11 +1,11 @@
-"""Tests for core/chunker.py"""
+"""Tests for doc_ingest/core/chunker.py"""
 
 from typing import ClassVar
 
 import pytest
 import tiktoken
 
-from core.chunker import (
+from doc_ingest.core.chunker import (
     MAX_SECTION_TOKENS,
     _split_by_tokens,
     chunk_markdown,
@@ -109,7 +109,7 @@ class TestChunkMarkdown:
     def test_normal_paragraph_flushed_before_oversized_paragraph(self):
         # A normal-sized paragraph followed by one that alone exceeds
         # max_tokens must flush the pending buffer as its own piece
-        # *before* hard-splitting the oversized one (core/chunker.py:38-40).
+        # *before* hard-splitting the oversized one (doc_ingest/core/chunker.py:38-40).
         small_para = "word " * 10
         giant_para = "word " * 300
         body = "## H\n" + small_para + "\n\n" + giant_para
@@ -166,7 +166,7 @@ class TestHardSplitKeepsWholeCharacters:
     def test_pieces_join_back_to_the_original_text_without_replacement_chars(
         self, name, max_tokens
     ):
-        from core.chunker import _hard_split_tokens
+        from doc_ingest.core.chunker import _hard_split_tokens
 
         text = self.SAMPLES[name]
         pieces = _hard_split_tokens(text, max_tokens)
@@ -176,13 +176,13 @@ class TestHardSplitKeepsWholeCharacters:
     @pytest.mark.parametrize("name", list(SAMPLES))
     @pytest.mark.parametrize("max_tokens", [5, 20, 100])
     def test_every_piece_fits_the_token_limit(self, name, max_tokens):
-        from core.chunker import _hard_split_tokens, count_tokens
+        from doc_ingest.core.chunker import _hard_split_tokens, count_tokens
 
         for piece in _hard_split_tokens(self.SAMPLES[name], max_tokens):
             assert count_tokens(piece) <= max_tokens
 
     def test_each_piece_is_valid_utf8_on_its_own(self):
-        from core.chunker import _hard_split_tokens
+        from doc_ingest.core.chunker import _hard_split_tokens
 
         for piece in _hard_split_tokens(self.SAMPLES["japanese"], 7):
             piece.encode("utf-8")  # 例外にならない
@@ -190,7 +190,7 @@ class TestHardSplitKeepsWholeCharacters:
 
     def test_a_tiny_limit_still_makes_progress_and_keeps_characters_whole(self):
         """1 文字が複数トークンにまたがる状況で上限が 1 でも、無限ループせず文字を壊さない。"""
-        from core.chunker import _hard_split_tokens
+        from doc_ingest.core.chunker import _hard_split_tokens
 
         text = "日本語𠮷😀" * 3
         pieces = _hard_split_tokens(text, 1)
@@ -199,7 +199,7 @@ class TestHardSplitKeepsWholeCharacters:
     def test_random_text_roundtrips(self):
         import random
 
-        from core.chunker import _hard_split_tokens, count_tokens
+        from doc_ingest.core.chunker import _hard_split_tokens, count_tokens
 
         rng = random.Random(7)
         alphabet = list("あいうえお漢字日本語abcXYZ 012\n😀🎉é")
@@ -211,13 +211,13 @@ class TestHardSplitKeepsWholeCharacters:
             assert all(count_tokens(p) <= limit for p in pieces)
 
     def test_empty_text_gives_no_pieces(self):
-        from core.chunker import _hard_split_tokens
+        from doc_ingest.core.chunker import _hard_split_tokens
 
         assert _hard_split_tokens("", 10) == []
 
     def test_a_giant_japanese_paragraph_through_chunk_markdown_stays_intact(self):
         """入口 (chunk_markdown) からも、巨大な 1 段落の日本語が化けない。"""
-        from core.chunker import chunk_markdown
+        from doc_ingest.core.chunker import chunk_markdown
 
         para = "これは日本語の長い段落です。" * 400  # 1 つの段落で上限を大きく超える
         chunks = chunk_markdown("## 節\n" + para)
@@ -248,7 +248,7 @@ class TestSpecialTokenStringsInText:
     @pytest.mark.parametrize("special", SPECIALS)
     @pytest.mark.parametrize("max_tokens", [3, 20])
     def test_hard_split_tokens_roundtrips(self, special, max_tokens):
-        from core.chunker import _hard_split_tokens
+        from doc_ingest.core.chunker import _hard_split_tokens
 
         text = f"word word {special} word {special}{special} end"
         assert "".join(_hard_split_tokens(text, max_tokens)) == text
@@ -264,13 +264,13 @@ class TestCapChunks:
     """1 文書のチャンク数に上限をかける (#224)。"""
 
     def test_default_cap_is_1000(self):
-        from core.config import load_settings
+        from doc_ingest.core.config import load_settings
 
         assert load_settings({}).max_chunks_per_doc == 1000
         assert load_settings({"MAX_CHUNKS_PER_DOC": "7"}).max_chunks_per_doc == 7
 
     def test_exactly_at_the_cap_is_returned_unchanged_without_a_warning(self, mocker, caplog):
-        from core.chunker import cap_chunks
+        from doc_ingest.core.chunker import cap_chunks
 
         override_settings(max_chunks_per_doc=3)
         chunks = [{"chunk_index": i} for i in range(3)]
@@ -281,7 +281,7 @@ class TestCapChunks:
         assert "MAX_CHUNKS_PER_DOC" not in caplog.text
 
     def test_over_the_cap_keeps_the_first_chunks_and_warns(self, mocker, caplog):
-        from core.chunker import cap_chunks
+        from doc_ingest.core.chunker import cap_chunks
 
         override_settings(max_chunks_per_doc=3)
         chunks = [{"chunk_index": i} for i in range(10)]

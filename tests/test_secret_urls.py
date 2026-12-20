@@ -4,7 +4,7 @@ import logging
 
 import pytest
 
-from core.url_guard import has_token_path, is_private_url
+from doc_ingest.core.url_guard import has_token_path, is_private_url
 
 TOKEN = "Xk3j9Zq2LmN8vB4tR7yW"  # gitleaks:allow (テスト用の偽トークン)
 
@@ -62,12 +62,12 @@ class TestRenderRejectsSecretUrl:
         ],
     )
     def test_not_sent_to_jina_and_failed(self, mocker, caplog, url):
-        mocker.patch("ingest.external.assert_safe_url")
-        fetch = mocker.patch("ingest.external._fetch_with_retry")
-        from ingest.external import _fetch_source
+        mocker.patch("doc_ingest.ingest.external.assert_safe_url")
+        fetch = mocker.patch("doc_ingest.ingest.external._fetch_with_retry")
+        from doc_ingest.ingest.external import _fetch_source
 
         source = {"url": url, "render": True, "type": "external-api"}
-        with caplog.at_level(logging.WARNING, logger="ingest.external"):
+        with caplog.at_level(logging.WARNING, logger="doc_ingest.ingest.external"):
             result = _fetch_source(source, force=False, now="n")
 
         assert result.status == "failed"
@@ -86,7 +86,7 @@ PATH_TOKEN_URLS = [
 class TestPathTokenIsRedactedInLogs:
     @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
     def test_log_url_hides_path(self, url):
-        from core.url_guard import log_url
+        from doc_ingest.core.url_guard import log_url
 
         out = log_url(url)
         assert out.startswith(url.split("/")[0] + "//" + url.split("/")[2])
@@ -94,18 +94,18 @@ class TestPathTokenIsRedactedInLogs:
         assert TOKEN not in out
 
     def test_log_url_public_unchanged(self):
-        from core.url_guard import log_url, strip_url
+        from doc_ingest.core.url_guard import log_url, strip_url
 
         for url in ["https://example.com/docs/page?x=1", "https://example.com/blog/intro-3-5"]:
             assert log_url(url) == strip_url(url)
 
     @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
     def test_render_rejection_log(self, mocker, caplog, url):
-        mocker.patch("ingest.external.assert_safe_url")
-        mocker.patch("ingest.external._fetch_with_retry")
-        from ingest.external import _fetch_source
+        mocker.patch("doc_ingest.ingest.external.assert_safe_url")
+        mocker.patch("doc_ingest.ingest.external._fetch_with_retry")
+        from doc_ingest.ingest.external import _fetch_source
 
-        with caplog.at_level(logging.DEBUG, logger="ingest.external"):
+        with caplog.at_level(logging.DEBUG, logger="doc_ingest.ingest.external"):
             _fetch_source({"url": url, "render": True}, force=False, now="n")
 
         assert caplog.text
@@ -114,11 +114,11 @@ class TestPathTokenIsRedactedInLogs:
 
     @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
     def test_fetch_failure_log(self, mocker, caplog, url):
-        mocker.patch("ingest.external.assert_safe_url")
-        mocker.patch("ingest.external._fetch_with_retry", return_value=None)
-        from ingest.external import _fetch_source
+        mocker.patch("doc_ingest.ingest.external.assert_safe_url")
+        mocker.patch("doc_ingest.ingest.external._fetch_with_retry", return_value=None)
+        from doc_ingest.ingest.external import _fetch_source
 
-        with caplog.at_level(logging.DEBUG, logger="ingest.external"):
+        with caplog.at_level(logging.DEBUG, logger="doc_ingest.ingest.external"):
             result = _fetch_source({"url": url}, force=False, now="n")
 
         assert result.status == "failed"
@@ -131,7 +131,7 @@ class TestPathTokenIsRedactedInLogs:
         """cli.py prints describe_http_error to stderr / cron logs (#515)."""
         import httpx
 
-        from core.url_guard import describe_http_error
+        from doc_ingest.core.url_guard import describe_http_error
 
         req = httpx.Request("GET", url)
         exc = httpx.HTTPStatusError("boom", request=req, response=httpx.Response(403, request=req))
@@ -145,17 +145,17 @@ class TestPathTokenIsRedactedInIngestLogs:
     URL = f"https://example.com/s/{TOKEN}/paper.pdf"
 
     def _pdf_mocks(self, mocker, text, chunks=None):
-        mocker.patch("ingest.pdf.safe_download")
-        mocker.patch("ingest.pdf._extract_text_from_path", return_value=text)
-        replace = mocker.patch("ingest.pdf.replace_points")
-        mocker.patch("ingest.pdf.distill_text", return_value="d")
+        mocker.patch("doc_ingest.ingest.pdf.safe_download")
+        mocker.patch("doc_ingest.ingest.pdf._extract_text_from_path", return_value=text)
+        replace = mocker.patch("doc_ingest.ingest.pdf.replace_points")
+        mocker.patch("doc_ingest.ingest.pdf.distill_text", return_value="d")
         if chunks is not None:
-            mocker.patch("ingest.pdf.chunk_text", return_value=chunks)
+            mocker.patch("doc_ingest.ingest.pdf.chunk_text", return_value=chunks)
         return replace
 
     def test_pdf_ingested_log(self, mocker, caplog):
         replace = self._pdf_mocks(mocker, "text " * 50)
-        from ingest.pdf import ingest_pdf
+        from doc_ingest.ingest.pdf import ingest_pdf
 
         with caplog.at_level(logging.DEBUG):
             ingest_pdf(self.URL)
@@ -167,7 +167,7 @@ class TestPathTokenIsRedactedInIngestLogs:
 
     def test_pdf_empty_text_log(self, mocker, caplog):
         self._pdf_mocks(mocker, "  ")
-        from ingest.pdf import ingest_pdf
+        from doc_ingest.ingest.pdf import ingest_pdf
 
         with caplog.at_level(logging.DEBUG):
             ingest_pdf(self.URL)
@@ -177,7 +177,7 @@ class TestPathTokenIsRedactedInIngestLogs:
 
     def test_pdf_no_chunks_log(self, mocker, caplog):
         self._pdf_mocks(mocker, "text " * 50, chunks=[])
-        from ingest.pdf import ingest_pdf
+        from doc_ingest.ingest.pdf import ingest_pdf
 
         with caplog.at_level(logging.DEBUG):
             ingest_pdf(self.URL)
@@ -186,13 +186,13 @@ class TestPathTokenIsRedactedInIngestLogs:
         assert TOKEN not in caplog.text
 
     def test_blog_ingested_log(self, mocker, caplog):
-        mocker.patch("ingest.arxiv.assert_safe_url")
+        mocker.patch("doc_ingest.ingest.arxiv.assert_safe_url")
         resp = mocker.Mock(text="plain body", headers={"content-type": "text/plain"})
         resp.content = b"plain body"
-        mocker.patch("ingest.arxiv.safe_get", return_value=resp)
-        mocker.patch("ingest.arxiv.distill_webpage", return_value="d")
-        upsert = mocker.patch("ingest.arxiv.upsert")
-        from ingest.arxiv import ingest_arxiv
+        mocker.patch("doc_ingest.ingest.arxiv.safe_get", return_value=resp)
+        mocker.patch("doc_ingest.ingest.arxiv.distill_webpage", return_value="d")
+        upsert = mocker.patch("doc_ingest.ingest.arxiv.upsert")
+        from doc_ingest.ingest.arxiv import ingest_arxiv
 
         url = f"https://example.com/share/{TOKEN}/post"
         with caplog.at_level(logging.DEBUG):
@@ -205,11 +205,11 @@ class TestPathTokenIsRedactedInIngestLogs:
 
 class TestPathTokenIsLocalOnly:
     def test_pdf_url(self, mocker):
-        mocker.patch("ingest.pdf.safe_download")
-        mocker.patch("ingest.pdf._extract_text_from_path", return_value="text " * 50)
-        mocker.patch("ingest.pdf.replace_points")
-        distill = mocker.patch("ingest.pdf.distill_text", return_value="d")
-        from ingest.pdf import ingest_pdf
+        mocker.patch("doc_ingest.ingest.pdf.safe_download")
+        mocker.patch("doc_ingest.ingest.pdf._extract_text_from_path", return_value="text " * 50)
+        mocker.patch("doc_ingest.ingest.pdf.replace_points")
+        distill = mocker.patch("doc_ingest.ingest.pdf.distill_text", return_value="d")
+        from doc_ingest.ingest.pdf import ingest_pdf
 
         ingest_pdf(f"https://example.com/s/{TOKEN}/paper.pdf")
 
@@ -217,13 +217,13 @@ class TestPathTokenIsLocalOnly:
         assert all(c.kwargs["local_only"] is True for c in distill.call_args_list)
 
     def test_blog_url(self, mocker):
-        mocker.patch("ingest.arxiv.assert_safe_url")
+        mocker.patch("doc_ingest.ingest.arxiv.assert_safe_url")
         resp = mocker.Mock(text="plain body", headers={"content-type": "text/plain"})
         resp.content = b"plain body"
-        mocker.patch("ingest.arxiv.safe_get", return_value=resp)
-        web = mocker.patch("ingest.arxiv.distill_webpage", return_value="d")
-        mocker.patch("ingest.arxiv.upsert")
-        from ingest.arxiv import ingest_arxiv
+        mocker.patch("doc_ingest.ingest.arxiv.safe_get", return_value=resp)
+        web = mocker.patch("doc_ingest.ingest.arxiv.distill_webpage", return_value="d")
+        mocker.patch("doc_ingest.ingest.arxiv.upsert")
+        from doc_ingest.ingest.arxiv import ingest_arxiv
 
         ingest_arxiv(f"https://example.com/share/{TOKEN}/post")
 
@@ -231,12 +231,12 @@ class TestPathTokenIsLocalOnly:
 
 
 def test_pipeline_failure_log_has_no_response_body(mocker, tmp_path, caplog):
-    from core.ingest_pipeline import ingest_markdown_files
+    from doc_ingest.core.ingest_pipeline import ingest_markdown_files
 
     f = tmp_path / "a.md"
     f.write_text("## S\n" + "content " * 20)
     body = "secret-response-body https://qdrant.example/c?api-key=SECRET"
-    mocker.patch("core.ingest_pipeline._ingest_one", side_effect=RuntimeError(body))
+    mocker.patch("doc_ingest.core.ingest_pipeline._ingest_one", side_effect=RuntimeError(body))
 
     with caplog.at_level(logging.WARNING):
         ingest_markdown_files(
@@ -255,12 +255,12 @@ def test_pipeline_failure_log_has_no_response_body(mocker, tmp_path, caplog):
 def test_pipeline_failure_log_has_no_qdrant_response_body(mocker, tmp_path, caplog):
     from qdrant_client.http.exceptions import UnexpectedResponse
 
-    from core.ingest_pipeline import ingest_markdown_files
+    from doc_ingest.core.ingest_pipeline import ingest_markdown_files
 
     f = tmp_path / "a.md"
     f.write_text("## S\n" + "content " * 20)
     exc = UnexpectedResponse(500, "Server Error", b"LEAKED-BODY-TEXT", None)
-    mocker.patch("core.ingest_pipeline._ingest_one", side_effect=exc)
+    mocker.patch("doc_ingest.core.ingest_pipeline._ingest_one", side_effect=exc)
 
     with caplog.at_level(logging.WARNING):
         ingest_markdown_files(
@@ -280,7 +280,7 @@ def test_pipeline_failure_log_has_no_qdrant_response_body(mocker, tmp_path, capl
 def test_pdf_text_passes_filetype(mocker, tmp_path):
     opener = mocker.patch("pymupdf.open")
     opener.return_value.__enter__.return_value = []
-    from core.pdf_text import extract_pdf_text
+    from doc_ingest.core.pdf_text import extract_pdf_text
 
     extract_pdf_text(tmp_path / "x.pdf")
 

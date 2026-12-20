@@ -17,7 +17,7 @@ MARKER="# doc-ingest-hook"
 DEFAULT_REPOS=()
 
 # The snippet appended to (or placed in) the hook
-# The shell never reads .env (#80/#129: no `source`; #510: no hand-rolled parser). core/config.py
+# The shell never reads .env (#80/#129: no `source`; #510: no hand-rolled parser). doc_ingest/core/config.py
 # loads DOC_INGEST_DIR/.env via python-dotenv with an explicit path.
 #
 # #356: __DOC_INGEST_ROOT__ is replaced at install time with this checkout's root (shell-quoted),
@@ -32,7 +32,7 @@ _DOC_INGEST_DEFAULT=__DOC_INGEST_ROOT__
 _DOC_INGEST_DIR="${DOC_INGEST_DIR:-$_DOC_INGEST_DEFAULT}"
 _di_err="$(mktemp "${TMPDIR:-/tmp}/doc-ingest-hook.XXXXXX" 2>/dev/null)" || _di_err=/dev/null
 _di_rc=0
-# .env is read by core/config.py (load_dotenv with an explicit DOC_INGEST_DIR/.env path), not by the shell.
+# .env is read by doc_ingest/core/config.py (load_dotenv with an explicit DOC_INGEST_DIR/.env path), not by the shell.
 (
   PYTHONPATH="$_DOC_INGEST_DIR" "$_DOC_INGEST_DIR/.venv/bin/doc-ingest" design 2>"$_di_err"
 ) || _di_rc=$?

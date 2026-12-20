@@ -1,4 +1,4 @@
-"""Tests that execute the body of core.distiller._anthropic().
+"""Tests that execute the body of doc_ingest.core.distiller._anthropic().
 
 The ``anthropic.Anthropic`` class is replaced by a MagicMock, so the SDK never
 creates an HTTP client and no network access to the Anthropic API can happen.
@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from core import distiller
+from doc_ingest.core import distiller
 from tests.conftest import override_settings
 
 DUMMY_KEY = "sk-ant-dummy-key-for-tests"
