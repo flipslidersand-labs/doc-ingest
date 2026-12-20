@@ -24,6 +24,7 @@ from core.url_guard import (
     UnsafeURLError,
     assert_safe_url,
     is_private_url,
+    log_url,
     safe_get,
     strip_url,
 )
@@ -111,7 +112,7 @@ class _ServerError(Exception):
 
 
 def _fetch_with_retry(url: str, headers: dict) -> httpx.Response | None:
-    shown = strip_url(url)  # ログには query/fragment (署名・トークン) を出さない (#359)
+    shown = log_url(url)  # ログには query/fragment・パス型トークンを出さない (#359, #515)
 
     def attempt() -> httpx.Response:
         resp = safe_get(url, headers=headers, timeout=30)
@@ -167,7 +168,8 @@ def _fetch_source(source: dict, force: bool, now: str) -> FetchResult:
     url = source["url"]
     # 識別 (point id・状態のキー) は元の URL のまま。ログ・source_url・通知に出すのは query/fragment を
     # 落とした形 (署名・トークンが検索結果やログに残らないように) (#359)
-    shown = strip_url(url)
+    stored = strip_url(url)  # source_url に保存する値 (パスは残す)
+    shown = log_url(url)  # ログ用。パス型トークンは伏せる (#515)
     try:
         # 名前解決の失敗 (ResolveError) は一時的かもしれないのでリトライする。安全上の拒否は即失敗 (#420)
         with_retry(
@@ -238,7 +240,7 @@ def _fetch_source(source: dict, force: bool, now: str) -> FetchResult:
             "text": c["text"],
             "source": "external-api",
             "trust": "external",
-            "source_url": shown,
+            "source_url": stored,
             "section": c["section"],
             "doc_type": source.get("type", "external-api"),
             "tags": source.get("tags", []),
@@ -294,7 +296,8 @@ class _Summary:
 def _apply_result(result: FetchResult, now: str, dry_run: bool, summary: _Summary) -> None:
     """ソース1件の結果を Qdrant とソースのメタデータ (source dict) に反映し、summary に積む。"""
     source = result.source
-    url = strip_url(result.url)  # ログ・通知・source_url の絞り込みに使う表示用 (#359)
+    url = strip_url(result.url)  # 通知・source_url の絞り込みに使う表示用 (#359)
+    shown = log_url(result.url)  # ログ用。パス型トークンは伏せる (#515)
 
     if result.status == "failed":
         source["failed_at"] = now
@@ -313,13 +316,13 @@ def _apply_result(result: FetchResult, now: str, dry_run: bool, summary: _Summar
     # status == "ready"
     points = result.points
     if dry_run:
-        _log.info("dry-run %s → %d chunks (not written)", url, len(points))
+        _log.info("dry-run %s → %d chunks (not written)", shown, len(points))
         return
 
     try:
         replace_points(COLLECTION, "source_url", url, points)
     except Exception as e:  # noqa: BLE001 - isolate one source's failure from the rest
-        _log.warning("failed %s → %s: %s (continuing)", url, type(e).__name__, redact_urls(e))
+        _log.warning("failed %s → %s: %s (continuing)", shown, type(e).__name__, redact_urls(e))
         source["failed_at"] = now
         summary.changed = True
         summary.failed.append(url)
@@ -332,7 +335,7 @@ def _apply_result(result: FetchResult, now: str, dry_run: bool, summary: _Summar
     summary.changed = True
     summary.synced += 1
     summary.total_chunks += len(points)
-    _log.info("synced %s (%d chunks) → %s", url, len(points), COLLECTION)
+    _log.info("synced %s (%d chunks) → %s", shown, len(points), COLLECTION)
 
 
 def _finish_sync(sources: list, summary: _Summary) -> None:
@@ -360,16 +363,17 @@ def _prune_removed(sources: list, dry_run: bool, summary: _Summary) -> None:
     stale = sorted(stored - keep)
     for stored_url in stale:
         url = strip_url(stored_url)  # 表示用。#359 以前の query 付きの値をログに出さない
+        shown = log_url(stored_url)  # ログ用。パス型トークンは伏せる (#515)
         if dry_run:
-            _log.info("dry-run prune %s (not deleted)", url)
+            _log.info("dry-run prune %s (not deleted)", shown)
             continue
         try:
             replace_points(COLLECTION, "source_url", stored_url, [])  # 削除は保存値で一致させる
         except Exception as e:  # noqa: BLE001 - 1 件の失敗で残りの prune を止めない
-            _log.warning("prune failed %s → %s: %s", url, type(e).__name__, redact_urls(e))
+            _log.warning("prune failed %s → %s: %s", shown, type(e).__name__, redact_urls(e))
             summary.failed.append(url)
             continue
-        _log.info("pruned %s from %s", url, COLLECTION)
+        _log.info("pruned %s from %s", shown, COLLECTION)
     if stale and not dry_run:
         summary.changed = True  # 外した URL の state を書き戻しで捨てる
 
@@ -396,7 +400,7 @@ def sync_external(force: bool = False, dry_run: bool = False, prune: bool = Fals
                 url = sources[i]["url"]
                 _log.warning(
                     "failed %s → %s: %s (continuing)",
-                    strip_url(url),
+                    log_url(url),
                     type(e).__name__,
                     redact_urls(e),
                 )

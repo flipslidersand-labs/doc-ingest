@@ -76,6 +76,133 @@ class TestRenderRejectsSecretUrl:
         assert "pw" not in caplog.text
 
 
+PATH_TOKEN_URLS = [
+    "https://host/index.php/s/AbCdEfGh1234567/download",  # gitleaks:allow
+    f"https://example.com/files/{TOKEN}/p.pdf",
+    f"https://example.com/share/{TOKEN}/post",
+]
+
+
+class TestPathTokenIsRedactedInLogs:
+    @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
+    def test_log_url_hides_path(self, url):
+        from core.url_guard import log_url
+
+        out = log_url(url)
+        assert out.startswith(url.split("/")[0] + "//" + url.split("/")[2])
+        assert "AbCdEfGh1234567" not in out  # gitleaks:allow
+        assert TOKEN not in out
+
+    def test_log_url_public_unchanged(self):
+        from core.url_guard import log_url, strip_url
+
+        for url in ["https://example.com/docs/page?x=1", "https://example.com/blog/intro-3-5"]:
+            assert log_url(url) == strip_url(url)
+
+    @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
+    def test_render_rejection_log(self, mocker, caplog, url):
+        mocker.patch("ingest.external.assert_safe_url")
+        mocker.patch("ingest.external._fetch_with_retry")
+        from ingest.external import _fetch_source
+
+        with caplog.at_level(logging.DEBUG, logger="ingest.external"):
+            _fetch_source({"url": url, "render": True}, force=False, now="n")
+
+        assert caplog.text
+        assert TOKEN not in caplog.text
+        assert "AbCdEfGh1234567" not in caplog.text  # gitleaks:allow
+
+    @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
+    def test_fetch_failure_log(self, mocker, caplog, url):
+        mocker.patch("ingest.external.assert_safe_url")
+        mocker.patch("ingest.external._fetch_with_retry", return_value=None)
+        from ingest.external import _fetch_source
+
+        with caplog.at_level(logging.DEBUG, logger="ingest.external"):
+            result = _fetch_source({"url": url}, force=False, now="n")
+
+        assert result.status == "failed"
+        assert caplog.text
+        assert TOKEN not in caplog.text
+        assert "AbCdEfGh1234567" not in caplog.text  # gitleaks:allow
+
+    @pytest.mark.parametrize("url", PATH_TOKEN_URLS)
+    def test_http_error_line(self, url):
+        """cli.py prints describe_http_error to stderr / cron logs (#515)."""
+        import httpx
+
+        from core.url_guard import describe_http_error
+
+        req = httpx.Request("GET", url)
+        exc = httpx.HTTPStatusError("boom", request=req, response=httpx.Response(403, request=req))
+        out = describe_http_error(exc)
+        assert out.startswith("HTTP 403 Forbidden: ")
+        assert TOKEN not in out
+        assert "AbCdEfGh1234567" not in out  # gitleaks:allow
+
+
+class TestPathTokenIsRedactedInIngestLogs:
+    URL = f"https://example.com/s/{TOKEN}/paper.pdf"
+
+    def _pdf_mocks(self, mocker, text, chunks=None):
+        mocker.patch("ingest.pdf.safe_download")
+        mocker.patch("ingest.pdf._extract_text_from_path", return_value=text)
+        replace = mocker.patch("ingest.pdf.replace_points")
+        mocker.patch("ingest.pdf.distill_text", return_value="d")
+        if chunks is not None:
+            mocker.patch("ingest.pdf.chunk_text", return_value=chunks)
+        return replace
+
+    def test_pdf_ingested_log(self, mocker, caplog):
+        replace = self._pdf_mocks(mocker, "text " * 50)
+        from ingest.pdf import ingest_pdf
+
+        with caplog.at_level(logging.DEBUG):
+            ingest_pdf(self.URL)
+
+        assert "ingested" in caplog.text
+        assert TOKEN not in caplog.text
+        # payload は strip_url のまま (パスは残す)
+        assert replace.call_args.args[3][0]["source_url"] == self.URL
+
+    def test_pdf_empty_text_log(self, mocker, caplog):
+        self._pdf_mocks(mocker, "  ")
+        from ingest.pdf import ingest_pdf
+
+        with caplog.at_level(logging.DEBUG):
+            ingest_pdf(self.URL)
+
+        assert "no text extracted" in caplog.text
+        assert TOKEN not in caplog.text
+
+    def test_pdf_no_chunks_log(self, mocker, caplog):
+        self._pdf_mocks(mocker, "text " * 50, chunks=[])
+        from ingest.pdf import ingest_pdf
+
+        with caplog.at_level(logging.DEBUG):
+            ingest_pdf(self.URL)
+
+        assert "no chunks produced" in caplog.text
+        assert TOKEN not in caplog.text
+
+    def test_blog_ingested_log(self, mocker, caplog):
+        mocker.patch("ingest.arxiv.assert_safe_url")
+        resp = mocker.Mock(text="plain body", headers={"content-type": "text/plain"})
+        resp.content = b"plain body"
+        mocker.patch("ingest.arxiv.safe_get", return_value=resp)
+        mocker.patch("ingest.arxiv.distill_webpage", return_value="d")
+        upsert = mocker.patch("ingest.arxiv.upsert")
+        from ingest.arxiv import ingest_arxiv
+
+        url = f"https://example.com/share/{TOKEN}/post"
+        with caplog.at_level(logging.DEBUG):
+            ingest_arxiv(url)
+
+        assert "ingested" in caplog.text
+        assert TOKEN not in caplog.text
+        assert upsert.call_args.args[1][0]["source_url"] == url
+
+
 class TestPathTokenIsLocalOnly:
     def test_pdf_url(self, mocker):
         mocker.patch("ingest.pdf.safe_download")
