@@ -83,6 +83,11 @@ Ingest a PDF into the `research` collection. `PATH` is a local path or, in the i
 (`ingest/pdf.py`), an `http...` URL (downloaded through `core.url_guard.safe_download`); the
 help text only mentions local files.
 
+A PDF that cannot be opened or read (corrupt, empty, encrypted, or a page whose text extraction
+raises) becomes the one-line error `Error: PDF を開けません: ...` (exit code 1). A PDF with zero
+pages, or with no extractable text, is not a failure: only a `no text extracted` warning is logged,
+nothing is written, and the exit code is `0`.
+
 | Argument / option | Default | Description |
 |-------------------|---------|-------------|
 | `PATH` (required) | - | Local PDF path or URL. |
@@ -172,14 +177,14 @@ minimums below, abort start-up.
 | `EMBED_FALLBACK_URL` | empty (none) | Secondary endpoint used when the primary is unreachable or answers 501. | `core/embedding.py` |
 | `EMBED_API_KEY` | unset | Sent as `X-API-Key` when set. | `core/embedding.py` |
 | `EMBED_COLLECTION` | `sessions` | `collection` field of the embedding request (model routing on the service side). | `core/embedding.py` |
-| `EMBED_TIMEOUT` | `180` (seconds) | HTTP timeout per embedding request. | `core/embedding.py` |
+| `EMBED_TIMEOUT` | `180` (seconds, finite and > 0) | HTTP timeout per embedding request. | `core/embedding.py` |
 | `EMBED_BATCH` | `16` (>= 1) | Max texts per embedding POST. | `core/embedding.py` |
 | `QDRANT_URL` | `http://localhost:6333` | Qdrant endpoint. | `core/qdrant.py` |
 | `QDRANT_API_KEY` | unset | Qdrant API key (unauthenticated when unset). | `core/qdrant.py` |
 | `LOCAL_LLM_URL` | `http://localhost:8080` | llama-server base URL (`/v1/chat/completions`). | `core/distiller.py` |
 | `LOCAL_LLM_MODEL` | empty | `model` field of the request; omitted when empty. | `core/distiller.py` |
-| `LOCAL_LLM_TIMEOUT` | `120` (seconds) | Local LLM request timeout. | `core/distiller.py` |
-| `LOCAL_LLM_MAX_TOKENS` | `1500` | `max_tokens` for local distillation. | `core/distiller.py` |
+| `LOCAL_LLM_TIMEOUT` | `120` (seconds, finite and > 0) | Local LLM request timeout. | `core/distiller.py` |
+| `LOCAL_LLM_MAX_TOKENS` | `1500` (>= 1) | `max_tokens` for local distillation. | `core/distiller.py` |
 | `ANTHROPIC_API_KEY` | empty | Enables the Anthropic fallback (public sources only). | `core/distiller.py` |
 | `ANTHROPIC_MODEL` | `claude-haiku-4-5-20251001` | Model for the fallback. | `core/distiller.py` |
 | `DISTILL_WORKERS` | `1` (>= 1) | Threads distilling chunks of one file. | `core/ingest_pipeline.py` |
@@ -201,9 +206,9 @@ minimums below, abort start-up.
 | all, invalid configuration | non-zero (`Error: invalid configuration: ...`), except `--help`. |
 | `design`, `notes` | `1` when `ingest_*` reports one or more failed files (a file that raised, or a FILE that is not a target of the collection); message `N file(s) failed, M chunk(s) skipped (distill failed; old points kept); see warnings above`. A run whose only failures are chunks skipped because distillation failed (`IngestResult.chunks_skipped`; the chunk keeps its old point) exits `0` and prints `warning: N file(s) failed, M chunk(s) skipped ...` to stderr. `0` when nothing failed or nothing changed. The git hooks keep `\|\| true`. |
 | `design`, `notes` (embedding failure) | When every embedding URL answers with an HTTP error, the per-file warning (`failed to ingest PATH: EmbeddingError: ...`) carries the status line with the URL's userinfo, query and fragment dropped (#431); the file counts as failed. |
-| `design`, `notes` with a FILE outside the allowed base | `PermissionError` is not caught by the CLI: traceback, exit code `1`. |
+| `design`, `notes` with a FILE outside the allowed base | `PermissionError` becomes `Error: 読み込みが許可されていません: ...` (exit code 1, no traceback; #447). |
 | `arxiv` | Unsafe URL (not https, private address): usage error (click `BadParameter`, exit code 2). A name that cannot be resolved (`ResolveError`, an `httpx.RequestError`) is not an unsafe URL: `Error: ResolveError: ...`, exit code 1. `ValueError` from ingestion (bad arxiv id, not found, no extractable body): `Error: ...`, exit code 1. `httpx.HTTPStatusError`: status line without the query. `DistillError`, `EmbeddingError`, `httpx.RequestError` and `xml.etree.ElementTree.ParseError`: `Error: ...` (exit code 1; URLs in the message are redacted by `redact_urls`; `RequestError` / `ParseError` are prefixed with the type name; the traceback is logged only with `-v`). Other exceptions propagate as a traceback. |
-| `pdf` | `FileNotFoundError`, `UnsafeURLError`, `PermissionError` and `ValueError` (e.g. a malformed URL; URLs in the message are redacted) become `Error: ...` (exit code 1). `DistillError`, `EmbeddingError`, `httpx.RequestError` and `ParseError` are handled as for `arxiv`. Other exceptions propagate. |
+| `pdf` | `FileNotFoundError`, `UnsafeURLError`, `PermissionError` and `ValueError` (e.g. a malformed URL, or a PDF that cannot be opened: corrupt, empty, not a PDF, or encrypted, reported as `Error: 入力が不正です: PDF を開けません: ...`; URLs in the message are redacted) become `Error: ...` (exit code 1). `DistillError`, `EmbeddingError`, `httpx.RequestError` and `ParseError` are handled as for `arxiv`. Other exceptions propagate. |
 | `sync` | `1` when `sync_external` returns a non-zero count of failed sources (`FetchResult.failed`: fetch failure, write failure or an exception while fetching); message `N source(s) failed (see warnings above)`. Failed sources are also logged, recorded as `failed_at` in the state file and listed in the Discord summary. A source skipped because it is unchanged (`FetchResult.skipped`, e.g. ETag match) is not a failure, and `--dry-run` does not make a run fail unless a fetch failed. `0` otherwise. Unhandled exceptions give a traceback. |
 | `search` | `DistillError`, `EmbeddingError`, `httpx.RequestError` and `ParseError` are handled as for `arxiv` (`Error: ...`, exit code 1, no traceback). When every embedding URL answers with an HTTP error, `EmbeddingError` carries the status line with the URL's userinfo, query and fragment dropped (#431). Other errors (e.g. Qdrant connection errors) propagate as a traceback. |
 | `list` | No special handling; connection errors propagate as a traceback. |
@@ -213,6 +218,6 @@ minimums below, abort start-up.
 - コマンド: `arxiv URL [--tags] [--allow-cloud]`、`design [FILE]`、`notes [FILE]`、`sync [--force] [--dry-run]`、`search QUERY [--collection] [--limit 1-100 既定5] [--nugget] [--nugget-k 既定3]`、`list`、`pdf PATH [--tags] [--allow-cloud]`。グローバルは `-v/--verbose`(自パッケージのみ DEBUG)。
 - `design` / `notes` は FILE 省略時に直近コミットの変更ファイルを取り込む(git フック用)。蒸留はローカル LLM のみ。FILE は `core/path_guard.py` で `DOC_INGEST_BASE_DIR`(既定は cwd)配下に制限され、さらにフック経由と同じ対象判定(design は `CLAUDE.md` 等のパターン、notes は 3 ディレクトリ配下の `.md`)を通る。外れたファイルは警告を出して取り込まず、失敗 1 件として数える(終了コード 1)。
 - `pdf` は実装上 URL も受け付けるが help 文はローカル PDF のみ。`--allow-cloud` はローカル PDF と、query(署名付き URL)または userinfo を持つ URL の要約失敗時に Anthropic へ送ることを許可する(既定は送らない)。query も userinfo も無い URL(リダイレクト先も同様)は公開扱い。リダイレクト先が query / userinfo 付きなら非公開扱い(fragment のみは公開扱い)。
-- 終了コード: `design` / `notes` は取り込みに失敗した**ファイル**が 1 件以上なら 1(蒸留に失敗して旧 point を残したチャンクは「スキップ」として別に数え、警告のみで 0)。`arxiv` の不正 URL は usage エラー(2)、取り込み時の `ValueError` は 1。`pdf` の `FileNotFoundError` / `UnsafeURLError` / `PermissionError` / `ValueError` は 1。`sync` は失敗ソース(取得失敗・書き込み失敗・例外)が 1 件以上なら 1(ETag 一致などの skipped は失敗ではない。`failed_at` と Discord 通知にも残る)。
+- 終了コード: `design` / `notes` は取り込みに失敗した**ファイル**が 1 件以上なら 1(蒸留に失敗して旧 point を残したチャンクは「スキップ」として別に数え、警告のみで 0)。`arxiv` の不正 URL は usage エラー(2)、取り込み時の `ValueError` は 1。`pdf` の `FileNotFoundError` / `UnsafeURLError` / `PermissionError` / `ValueError`(壊れた・空・暗号化された PDF を含む)は 1。`design` / `notes` の base 外 FILE はトレースバックでなく 1 行のエラーで 1。`sync` は失敗ソース(取得失敗・書き込み失敗・例外)が 1 件以上なら 1(ETag 一致などの skipped は失敗ではない。`failed_at` と Discord 通知にも残る)。
 - 環境変数は上の表の通り(`core/config.py` が `.env` と環境から一括で読み、不正値は起動時に失敗)。
 - `uv run doc-ingest --help` は検証環境では起動できなかったため、出力は `uv run python cli.py --help` のもの(Usage 行が `cli.py`)。
