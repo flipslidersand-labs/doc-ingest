@@ -5,6 +5,16 @@
 
 Release type: `library`
 
+## Status / 現状
+
+- Updated: 2026-12-26
+- Stage: Ingestion of external API docs, design docs, notes, papers and PDFs into Qdrant, plus search, is implemented. The package layout was reorganized on 2026-12-20. No version has been released yet (still 0.1.0).
+- Next: Decide how to fix #355 (the wheel lacks the config file, so sync fails). Then #522 (missing tests).
+
+- 更新日: 2026-12-26
+- 段階: 外部 API 文書・設計文書・ノート・論文・PDF を Qdrant に取り込む機能と検索は実装済み。2026-12-20 にパッケージの構成を整理した。版は未リリース(0.1.0 のまま)。
+- 次にやること: #355(wheel に設定ファイルが入らず sync が動かない)の直し方を決める。次に #522(テストの不足)。
+
 ## English
 
 Document ingestion pipeline — feeds external API docs, design docs, and arxiv papers into [Qdrant](https://qdrant.tech/) vector DB for use in RAG / AI-assistant workflows.
