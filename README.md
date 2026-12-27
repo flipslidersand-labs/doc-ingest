@@ -15,6 +15,11 @@ Release type: `library`
 - 段階: 外部 API 文書・設計文書・ノート・論文・PDF を Qdrant に取り込む機能と検索は実装済み。2026-12-20 にパッケージの構成を整理した。版は未リリース(0.1.0 のまま)。
 - 次にやること: #355(wheel に設定ファイルが入らず sync が動かない)の直し方を決める。次に #522(テストの不足)。
 
+## Analysis / 分析
+
+- [Analysis](docs/analysis.md) (Japanese): guidelines for changes, assessment, and improvements / 改修の指針・観点別の評価・改善点
+- [Metrics](docs/metrics.csv): weekly commits, pull requests, and issues / 週ごとのコミット・PR・Issue など
+
 ## English
 
 Document ingestion pipeline — feeds external API docs, design docs, and arxiv papers into [Qdrant](https://qdrant.tech/) vector DB for use in RAG / AI-assistant workflows.
