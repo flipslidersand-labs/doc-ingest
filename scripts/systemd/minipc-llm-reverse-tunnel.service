@@ -1,3 +1,4 @@
+# 2027-01-01 から使っていない。逆トンネルは Mac mini の launchd が張る。戻すときに使う
 # MINIPC(127.0.0.1:18080) -> dev-nodee -> yuki llama-server(18080) の逆トンネル。
 # 配備: scripts/systemd/install-tunnel.sh (user unit + enable。linger は loginctl enable-linger で別途)
 [Unit]
